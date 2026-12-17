@@ -9,8 +9,8 @@ const req = (cookie?: string) => new Request('https://erp.example.com/api/me', {
 test('password login: setup code, lockout, session cookie, logout', async () => {
   const db = freshDb() as any;
   assert.equal((await auth.authStatus(db)).needs_setup, true);
-  await assert.rejects(auth.setupOwner(db, req(), env, { setup_code: 'wrong', email: 'owner@example.com', password: 'longpassword1' }), /Setup code is wrong/);
-  await assert.rejects(auth.setupOwner(db, req(), env, { setup_code: env.SETUP_CODE, email: 'someone@else.com', password: 'longpassword1' }), /owner email/);
+  await assert.rejects(auth.setupOwner(db, req(), env, { setup_code: 'wrong', email: 'owner@example.com', password: 'longpassword1' }), /^AppError: Those details are not correct$|Those details are not correct/);
+  await assert.rejects(auth.setupOwner(db, req(), env, { setup_code: env.SETUP_CODE, email: 'someone@else.com', password: 'longpassword1' }), /Those details are not correct/);
   await assert.rejects(auth.setupOwner(db, req(), env, { setup_code: env.SETUP_CODE, email: 'owner@example.com', password: 'short' }), /10 characters/);
   await auth.setupOwner(db, req(), env, { setup_code: env.SETUP_CODE, email: 'Owner@Example.com', password: 'longpassword1' });
   assert.equal((await auth.authStatus(db)).needs_setup, false);
@@ -36,3 +36,16 @@ test('cross-site writes are blocked', () => {
   assert.throws(() => auth.checkOrigin(r), /another site/);
   auth.checkOrigin(new Request('https://erp.example.com/api/sales', { method: 'POST', headers: { Origin: 'https://erp.example.com' } }));
 });
+
+test('password reset: generic answers, never reveals how setup works; locks after repeated wrong tries', async () => {
+  const db = freshDb() as any;
+  const errs: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    try { await auth.setupOwner(db, req(), env, { setup_code: 'guess' + i, email: 'owner@example.com', password: 'longpassword1' }); } catch (e: any) { errs.push(e.message); }
+  }
+  assert.ok(errs.every((m) => m === 'Those details are not correct'));
+  // Even the right code is refused while locked.
+  await assert.rejects(auth.setupOwner(db, req(), env, { setup_code: env.SETUP_CODE, email: 'owner@example.com', password: 'longpassword1' }), /Too many/);
+  await assert.rejects(auth.setupOwner(db, req(), { ...env, SETUP_CODE: '' }, {}), (e: any) => !/SETUP_CODE|secret|GitHub/i.test(e.message));
+});
+

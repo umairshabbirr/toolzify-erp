@@ -176,16 +176,24 @@ export async function logout(db: Db, req: Request, everywhere: boolean) {
 
 /** Set (first time) or reset the owner's password. Needs the SETUP_CODE secret. */
 export async function setupOwner(db: Db, req: Request, env: Env, body: any) {
-  if (!env.SETUP_CODE || env.SETUP_CODE.length < 12) throw new AppError(503, 'Setup is not enabled. Add a SETUP_CODE secret (at least 12 characters) and deploy again');
+  // Public route: answers never say how setup works, where the code lives, or which email is the owner's.
+  if (!env.SETUP_CODE || env.SETUP_CODE.length < 12 || !env.ADMIN_EMAIL) throw new AppError(503, 'Password reset is not available right now');
   const ip = ipOf(req);
-  const recent = await one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM login_attempts WHERE email = '#setup' AND ok = 0 AND at > ?", minutesAgo(WINDOW_MIN));
-  if (recent!.n >= MAX_FAILS_PER_EMAIL) throw new AppError(429, `Too many wrong tries. Wait ${WINDOW_MIN} minutes`);
-  if (!sameText(String(body?.setup_code ?? ''), env.SETUP_CODE)) {
-    await db.batch([stmt(db, "INSERT INTO login_attempts (email, ip, ok) VALUES ('#setup', ?, 0)", ip)]);
-    throw new AppError(401, 'Setup code is wrong');
-  }
+  const since = minutesAgo(WINDOW_MIN);
+  const recent = await one<{ all: number; mine: number }>(
+    db,
+    "SELECT (SELECT COUNT(*) FROM login_attempts WHERE email = '#setup' AND ok = 0 AND at > ?) AS \"all\", (SELECT COUNT(*) FROM login_attempts WHERE email = '#setup' AND ok = 0 AND ip = ? AND at > ?) AS mine",
+    since, ip, since,
+  );
+  // Global cap stops slow guessing from many IPs; the per-IP cap stops one source hammering.
+  if (recent!.all >= MAX_FAILS_PER_EMAIL * 2 || (ip && recent!.mine >= MAX_FAILS_PER_EMAIL)) throw new AppError(429, `Too many wrong tries. Wait ${WINDOW_MIN} minutes`);
   const email = String(body?.email ?? '').trim().toLowerCase();
-  if (!env.ADMIN_EMAIL || email !== env.ADMIN_EMAIL.toLowerCase()) throw new AppError(400, 'Use the owner email this system was set up for');
+  const codeOk = sameText(String(body?.setup_code ?? ''), env.SETUP_CODE);
+  const emailOk = sameText(email, env.ADMIN_EMAIL.toLowerCase());
+  if (!codeOk || !emailOk) {
+    await db.batch([stmt(db, "INSERT INTO login_attempts (email, ip, ok) VALUES ('#setup', ?, 0)", ip)]);
+    throw new AppError(401, 'Those details are not correct');
+  }
   const hash = await hashPassword(checkPasswordStrength(body?.password));
   const existing = await one(db, 'SELECT id FROM users WHERE email = ?', email);
   const now = new Date().toISOString();

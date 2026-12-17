@@ -21,15 +21,17 @@ export default function Login({ onSignedIn }: { onSignedIn: () => void }) {
         <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-[#c8afdf80] to-transparent" aria-hidden />
         <div className="relative">
           <div className="mb-8 flex flex-col items-center text-center">
-            <div className="font-display mb-7 bg-gradient-to-r from-[#ffffff] via-[#e4d4f5] to-[#a57fd0] bg-clip-text text-[44px] font-bold leading-none tracking-[-0.045em] text-transparent">Toolzify</div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-[#ffffff]">{mode === 'setup' ? 'Set your password' : 'Welcome back'}</h1>
-            <p className="mt-2 text-sm text-[#ffffff99]">{mode === 'setup' ? 'One-time owner setup' : 'Sign in to continue'}</p>
+            <div className="mb-8 flex items-center gap-3">
+              <img src="/icon.png" alt="" width={48} height={48} className="h-12 w-12 rounded-[14px] shadow-[0_10px_30px_-8px_rgba(132,80,189,0.8)] ring-1 ring-[#ffffff26]" />
+              <span className="font-display bg-gradient-to-r from-[#ffffff] via-[#e4d4f5] to-[#a57fd0] bg-clip-text pb-1 text-[40px] font-bold leading-none tracking-[-0.045em] text-transparent">Toolzify</span>
+            </div>
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-[#ffffff]">{mode === 'setup' ? 'Reset your password' : 'Welcome back'}</h1>
           </div>
           {mode === 'login' && <LoginForm onSignedIn={onSignedIn} onReset={() => setMode('setup')} />}
           {mode === 'setup' && <SetupForm onDone={() => setMode('login')} onBack={() => setMode('login')} />}
           {mode === null && <div className="h-40" />}
           <p className="mt-8 flex items-center justify-center gap-1.5 text-xs text-[#ffffff66]">
-            <ShieldCheck size={15} /> Private and encrypted
+            <ShieldCheck size={15} /> Secure, encrypted connection
           </p>
         </div>
       </div>
@@ -85,7 +87,7 @@ function LoginForm({ onSignedIn, onReset }: { onSignedIn: () => void; onReset: (
       }}
     >
       <Err>{act.error}</Err>
-      <DarkInput icon={<Mail size={18} />} label="Email" type="email" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@toolzify.co" required />
+      <DarkInput icon={<Mail size={18} />} label="Email" type="email" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Enter your email address" required />
       <DarkInput
         icon={<Lock size={18} />}
         label="Password"
@@ -93,7 +95,7 @@ function LoginForm({ onSignedIn, onReset }: { onSignedIn: () => void; onReset: (
         autoComplete="current-password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        placeholder="••••••••••"
+        placeholder="Enter your password"
         required
         trailing={
           <button type="button" onClick={() => setShow(!show)} className="rounded-lg p-1 text-[#ffffff66] transition hover:text-[#ffffff]" aria-label={show ? 'Hide password' : 'Show password'}>
@@ -103,7 +105,7 @@ function LoginForm({ onSignedIn, onReset }: { onSignedIn: () => void; onReset: (
       />
       <Submit busy={act.busy}>Sign in</Submit>
       <button type="button" onClick={onReset} className="text-center text-xs text-[#ffffff80] transition hover:text-[#c8afdf]">
-        Forgot password? Reset with your setup code
+        Forgot password?
       </button>
     </form>
   );
@@ -135,10 +137,10 @@ function SetupForm({ onDone, onBack }: { onDone: () => void; onBack: () => void 
       }}
     >
       <Err>{act.error}</Err>
-      <DarkInput icon={<KeyRound size={18} />} label="Setup code (from your GitHub secret)" type="password" autoComplete="off" value={f.setup_code} onChange={set('setup_code')} required />
-      <DarkInput icon={<Mail size={18} />} label="Owner email" type="email" autoComplete="username" value={f.email} onChange={set('email')} required />
-      <DarkInput icon={<Lock size={18} />} label="New password (10+ characters)" type="password" autoComplete="new-password" value={f.password} onChange={set('password')} required />
-      <DarkInput icon={<Lock size={18} />} label="Repeat password" type="password" autoComplete="new-password" value={f.confirm} onChange={set('confirm')} required />
+      <DarkInput icon={<KeyRound size={18} />} label="Security Code" type="password" autoComplete="off" placeholder="Enter your security code" value={f.setup_code} onChange={set('setup_code')} required />
+      <DarkInput icon={<Mail size={18} />} label="Owner Email" type="email" autoComplete="username" placeholder="Enter your email address" value={f.email} onChange={set('email')} required />
+      <DarkInput icon={<Lock size={18} />} label="New Password" placeholder="At least 10 characters" type="password" autoComplete="new-password" value={f.password} onChange={set('password')} required />
+      <DarkInput icon={<Lock size={18} />} label="Confirm Password" placeholder="Enter it again" type="password" autoComplete="new-password" value={f.confirm} onChange={set('confirm')} required />
       <Submit busy={act.busy}>Save password</Submit>
       <button type="button" onClick={onBack} className="text-center text-xs text-[#ffffff80] transition hover:text-[#c8afdf]">Back to sign in</button>
     </form>
