@@ -1,45 +1,197 @@
-import { IconArrowLeft, IconCheckCircle, IconCustomers, IconFileCsv, IconInfo, IconSparkle, IconUpload, IconWarning } from '../icons.tsx';
-import { useEffect, useState } from 'react';
+import { IconArrowLeft, IconCaretRight, IconCheckCircle, IconCustomers, IconPlus, IconSearch, IconWhatsapp, IconFileCsv, IconInfo, IconSparkle, IconUpload, IconWarning } from '../icons.tsx';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, fmtDate, money, toMinor } from '../api.ts';
-import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Stat, statusTone, Table, Textarea, useAction, useApi } from '../ui.tsx';
+import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Skeleton, Stat, statusTone, Table, Textarea, useAction, useApi } from '../ui.tsx';
 import { OpeningSubscriptionModal } from './Renewals.tsx';
+import { Highlight, score } from '../CustomerPicker.tsx';
+
+const AVATAR_TONES = [
+  'bg-violet-500/12 text-violet-700 ring-violet-500/20 dark:bg-violet-400/15 dark:text-violet-300',
+  'bg-fuchsia-500/12 text-fuchsia-700 ring-fuchsia-500/20 dark:bg-fuchsia-400/15 dark:text-fuchsia-300',
+  'bg-indigo-500/12 text-indigo-700 ring-indigo-500/20 dark:bg-indigo-400/15 dark:text-indigo-300',
+  'bg-sky-500/12 text-sky-700 ring-sky-500/20 dark:bg-sky-400/15 dark:text-sky-300',
+  'bg-emerald-500/12 text-emerald-700 ring-emerald-500/20 dark:bg-emerald-400/15 dark:text-emerald-300',
+  'bg-amber-500/14 text-amber-700 ring-amber-500/20 dark:bg-amber-400/15 dark:text-amber-300',
+  'bg-rose-500/12 text-rose-700 ring-rose-500/20 dark:bg-rose-400/15 dark:text-rose-400',
+];
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('') || '?';
+
+function Avatar({ c }: { c: any }) {
+  const tone = AVATAR_TONES[Number(String(c.code).replace(/\D/g, '') || c.id) % AVATAR_TONES.length];
+  return <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-[13px] font-bold ring-1 ${tone}`}>{initials(c.name)}</span>;
+}
+
+type Filter = 'all' | 'subs' | 'owing';
+type Sort = 'id' | 'name' | 'owing';
+const PAGE = 60;
 
 export function CustomersList() {
   const [params] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
   useEffect(() => setQ(params.get('q') ?? ''), [params]);
-  const [owing, setOwing] = useState(false);
-  const list = useApi<any[]>(`/customers?q=${encodeURIComponent(q)}${owing ? '&owing=1' : ''}`, [q, owing]);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [sort, setSort] = useState<Sort>('id');
+  const [shown, setShown] = useState(PAGE);
+  // Load the whole list once and filter in the browser, so results change instantly as you type.
+  const list = useApi<any[]>('/customers');
   const [open, setOpen] = useState(false);
   const [importing, setImporting] = useState(false);
+  const all = list.data ?? [];
+  const query = q.trim().toLowerCase();
+
+  const counts = useMemo(
+    () => ({ all: all.length, subs: all.filter((c) => c.active_subs > 0).length, owing: all.filter((c) => c.balance > 0).length, owed: all.reduce((t, c) => t + Math.max(0, c.balance), 0) }),
+    [all],
+  );
+  const rows = useMemo(() => {
+    let r = all.filter((c) => (filter === 'subs' ? c.active_subs > 0 : filter === 'owing' ? c.balance > 0 : true));
+    if (query) {
+      const scored = r.map((c) => ({ c, s: score(c, query) })).filter((x) => x.s !== null);
+      return scored.sort((a, b) => a.s! - b.s! || a.c.name.localeCompare(b.c.name)).map((x) => x.c);
+    }
+    r = [...r];
+    if (sort === 'name') r.sort((a, b) => a.name.localeCompare(b.name));
+    if (sort === 'owing') r.sort((a, b) => b.balance - a.balance);
+    return r;
+  }, [all, filter, sort, query]);
+  useEffect(() => setShown(PAGE), [filter, sort, query]);
+
+  const chips: { k: Filter; label: string; n: number }[] = [
+    { k: 'all', label: 'All', n: counts.all },
+    { k: 'subs', label: 'Active subs', n: counts.subs },
+    { k: 'owing', label: 'Owing', n: counts.owing },
+  ];
+
   return (
-    <Page title="Customers" icon={<IconCustomers />} accent="sky" actions={<><Button kind="secondary" onClick={() => setImporting(true)}>Import customers</Button><Button onClick={() => setOpen(true)}>New customer</Button></>}>
+    <Page
+      title="Customers"
+      subtitle={list.data ? `${counts.all} customers${counts.owing ? ` · ${counts.owing} owe ${money(counts.owed)}` : ''}` : undefined}
+      icon={<IconCustomers />}
+      accent="sky"
+      actions={<><Button kind="secondary" onClick={() => setImporting(true)}><IconUpload /> Import</Button><Button onClick={() => setOpen(true)}><IconPlus weight="bold" /> New customer</Button></>}
+    >
       <Alert>{list.error}</Alert>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
-        <Input className="max-w-sm" placeholder="Search name, SH number, phone, email" value={q} onChange={(e) => setQ(e.target.value)} />
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={owing} onChange={(e) => setOwing(e.target.checked)} /> Only customers who owe money
-        </label>
+
+      <div className="glass mb-4 flex flex-col gap-3 rounded-3xl p-3 lg:flex-row lg:items-center">
+        <div className="relative flex-1">
+          <IconSearch size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search name, SH ID or phone"
+            className="w-full rounded-2xl border border-slate-200/70 bg-white/60 py-2.5 pl-11 pr-24 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-violet-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-violet-500/15"
+          />
+          {query && list.data && (
+            <span className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700">
+              {rows.length} found
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-2xl bg-slate-500/[0.06] p-1">
+            {chips.map((x) => (
+              <button
+                key={x.k}
+                onClick={() => setFilter(x.k)}
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-[13px] font-semibold transition ${filter === x.k ? 'bg-white text-slate-900 shadow-sm dark:bg-white/10' : 'text-slate-500 hover:text-slate-800'}`}
+              >
+                {x.label}
+                <span className={`rounded-full px-1.5 text-[11px] ${filter === x.k ? (x.k === 'owing' ? 'bg-rose-500/10 text-rose-600' : 'bg-violet-500/10 text-violet-700') : 'bg-slate-500/10 text-slate-500'}`}>{x.n}</span>
+              </button>
+            ))}
+          </div>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as Sort)}
+            disabled={!!query}
+            title={query ? 'Search results are sorted by best match' : 'Sort'}
+            className="rounded-2xl border border-slate-200/70 bg-white/60 px-3 py-2 text-[13px] font-semibold text-slate-700 focus:outline-none focus:ring-4 focus:ring-violet-500/15 disabled:opacity-50"
+          >
+            <option value="id">Newest ID first</option>
+            <option value="name">Name A–Z</option>
+            <option value="owing">Owes most</option>
+          </select>
+        </div>
       </div>
-      <Card>
-        <Table head={['ID', 'Name', 'WhatsApp', 'Active subs', 'Owes']} empty="No customers yet.">
-          {(list.data ?? []).map((c) => (
-            <tr key={c.id} className="hover:bg-slate-50">
-              <td className="px-2 py-2 font-mono text-xs">{c.code}</td>
-              <td className="px-2 py-2">
-                <Link to={`/customers/${c.id}`} className="text-violet-700 hover:underline">
-                  {c.name}
-                </Link>
-                {c.status !== 'active' && <Badge>{c.status}</Badge>}
-              </td>
-              <td className="px-2 py-2 text-slate-600">{c.whatsapp ?? c.phone ?? '—'}</td>
-              <td className="px-2 py-2">{c.active_subs}</td>
-              <td className={`px-2 py-2 text-right ${c.balance > 0 ? 'font-medium text-rose-700' : 'text-slate-400'}`}>{c.balance > 0 ? money(c.balance) : '—'}</td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
+
+      <section className="glass overflow-hidden rounded-3xl">
+        <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_24px] gap-4 border-b border-slate-200/60 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 md:grid">
+          <span>Customer</span>
+          <span>WhatsApp</span>
+          <span>Subscriptions</span>
+          <span className="text-right">Balance</span>
+          <span />
+        </div>
+        {!list.data ? (
+          <div className="grid gap-2 p-4">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-14" />)}</div>
+        ) : rows.length === 0 ? (
+          <div className="flex flex-col items-center px-6 py-14 text-center">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-500/10 text-3xl text-violet-600"><IconCustomers /></span>
+            <p className="mt-4 font-display text-base font-semibold text-slate-900">{all.length ? 'No customers match' : 'No customers yet'}</p>
+            <p className="mt-1 text-sm text-slate-500">{all.length ? 'Try a different name, ID or phone, or clear the filter.' : 'Add your first customer or import your list.'}</p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-200/50">
+            {rows.slice(0, shown).map((c) => {
+              const phone = c.whatsapp ?? c.phone;
+              return (
+                <li key={c.id} className="group relative">
+                  <Link
+                    to={`/customers/${c.id}`}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 transition-colors hover:bg-violet-500/[0.05] md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_24px] md:px-5"
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <Avatar c={c} />
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-2">
+                          <span className="truncate text-[15px] font-semibold text-slate-900"><Highlight text={c.name} q={query} /></span>
+                          {c.status !== 'active' && <Badge>{c.status}</Badge>}
+                        </span>
+                        <span className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+                          <span className="rounded-md bg-slate-500/[0.08] px-1.5 py-px font-mono text-[11px] font-semibold text-slate-600"><Highlight text={c.code} q={query} /></span>
+                          {phone && <span className="truncate md:hidden">{phone}</span>}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="hidden min-w-0 items-center gap-2 text-sm text-slate-600 md:flex">
+                      {phone ? <><IconWhatsapp className="shrink-0 text-emerald-500" /><span className="truncate tabular-nums">{phone}</span></> : <span className="text-slate-400">—</span>}
+                    </span>
+                    <span className="hidden md:block">
+                      {c.active_subs > 0 ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> {c.active_subs} active
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">None</span>
+                      )}
+                    </span>
+                    <span className="text-right">
+                      {c.balance > 0 ? (
+                        <span className="inline-flex flex-col items-end">
+                          <span className="font-display text-[15px] font-semibold tabular-nums text-rose-600">{money(c.balance)}</span>
+                          <span className="text-[11px] font-medium text-rose-500/80">owes</span>
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium text-slate-400">Settled</span>
+                      )}
+                    </span>
+                    <IconCaretRight className="hidden text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-violet-500 md:block" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {rows.length > shown && (
+          <div className="border-t border-slate-200/50 p-3 text-center">
+            <button onClick={() => setShown(shown + PAGE)} className="rounded-xl px-4 py-2 text-sm font-semibold text-violet-700 transition hover:bg-violet-500/10">
+              Show more ({rows.length - shown} left)
+            </button>
+          </div>
+        )}
+      </section>
+
       <NewCustomerModal open={open} onClose={() => setOpen(false)} onCreated={() => list.reload()} />
       {importing && <ImportModal onClose={() => setImporting(false)} onDone={() => { setImporting(false); list.reload(); }} />}
     </Page>

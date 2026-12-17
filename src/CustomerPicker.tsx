@@ -15,7 +15,7 @@ const normPhone = (s: string) => {
 };
 
 /** Rank a customer against the query. Lower is better; null = no match. Case-insensitive, partial. */
-function score(c: Customer, q: string): number | null {
+export function score(c: Customer, q: string): number | null {
   const name = c.name.toLowerCase();
   const code = c.code.toLowerCase();
   const num = digits(c.code);
@@ -35,7 +35,7 @@ function score(c: Customer, q: string): number | null {
   return null;
 }
 
-function Highlight({ text, q }: { text: string; q: string }) {
+export function Highlight({ text, q }: { text: string; q: string }) {
   const i = q ? text.toLowerCase().indexOf(q) : -1;
   if (i < 0) return <>{text}</>;
   return (

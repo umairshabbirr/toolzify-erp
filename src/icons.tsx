@@ -39,5 +39,7 @@ export {
   WarningCircleIcon as IconWarning,
   InfoIcon as IconInfo,
   ArrowLeftIcon as IconArrowLeft,
+  WhatsappLogoIcon as IconWhatsapp,
+  CaretRightIcon as IconCaretRight,
   IconContext,
 } from '@phosphor-icons/react';
