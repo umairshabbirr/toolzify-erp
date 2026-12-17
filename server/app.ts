@@ -109,6 +109,7 @@ app.post('/entries/:id/void', async (c) => c.json(await setup.voidEntryGeneric(c
 
 // Customers & products
 app.get('/customers', async (c) => c.json(await catalog.listCustomers(c.get('ctx'), c.req.query('q'), { owing: c.req.query('owing') === '1' })));
+app.post('/customers/import', async (c) => c.json(await catalog.importCustomers(c.get('ctx'), await body(c))));
 app.post('/customers', async (c) => c.json(await catalog.createCustomer(c.get('ctx'), await body(c)), 201));
 app.get('/customers/:id', async (c) => c.json(await catalog.getCustomer(c.get('ctx'), id(c))));
 app.put('/customers/:id', async (c) => c.json(await catalog.updateCustomer(c.get('ctx'), id(c), await body(c))));

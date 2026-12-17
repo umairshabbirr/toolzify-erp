@@ -41,10 +41,11 @@ test('opening balances, customers and the SH sequence', async () => {
   assert.equal(a.code, 'SH203');
   assert.equal(a.phone, '923001566727');
   const old = await catalog.createCustomer(ctx, { name: 'Rida', code: 'SH01', phone: '03237888243' });
-  assert.equal(old.code, 'SH1');
+  assert.equal(old.code, 'SH01');
   const b = await catalog.createCustomer(ctx, { name: 'New person' });
   assert.equal(b.code, 'SH204');
   await assert.rejects(catalog.createCustomer(ctx, { name: 'Dup', code: 'SH203' }), /already used/);
+  await assert.rejects(catalog.createCustomer(ctx, { name: 'Same number', code: 'SH1' }), /already used/);
   await assert.rejects(catalog.createCustomer(ctx, { name: 'Dup phone', phone: '03001566727' }), /already belongs/);
 });
 

@@ -12,8 +12,9 @@ export function CustomersList() {
   const [owing, setOwing] = useState(false);
   const list = useApi<any[]>(`/customers?q=${encodeURIComponent(q)}${owing ? '&owing=1' : ''}`, [q, owing]);
   const [open, setOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
   return (
-    <Page title="Customers" icon={<IconCustomers />} accent="sky" actions={<Button onClick={() => setOpen(true)}>New customer</Button>}>
+    <Page title="Customers" icon={<IconCustomers />} accent="sky" actions={<><Button kind="secondary" onClick={() => setImporting(true)}>Import customers</Button><Button onClick={() => setOpen(true)}>New customer</Button></>}>
       <Alert>{list.error}</Alert>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Input className="max-w-sm" placeholder="Search name, SH number, phone, email" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -40,6 +41,7 @@ export function CustomersList() {
         </Table>
       </Card>
       <NewCustomerModal open={open} onClose={() => setOpen(false)} onCreated={() => list.reload()} />
+      {importing && <ImportModal onClose={() => setImporting(false)} onDone={() => { setImporting(false); list.reload(); }} />}
     </Page>
   );
 }
@@ -221,6 +223,105 @@ function OpeningReceivableModal({ open, onClose, onDone, customerId }: { open: b
           Save
         </Button>
       </div>
+    </Modal>
+  );
+}
+
+/** CSV with columns: ID, Name, Phone, Notes (header row optional). */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') q = false;
+      else cell += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ',' || ch === '\t') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); cell = '';
+      if (row.some((c) => c.trim())) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  row.push(cell);
+  if (row.some((c) => c.trim())) rows.push(row);
+  return rows;
+}
+
+function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const act = useAction();
+  const [text, setText] = useState('');
+  const [preview, setPreview] = useState<any>(null);
+  const [done, setDone] = useState<any>(null);
+  const rows = () => {
+    const all = parseCsv(text);
+    const body = /id|name/i.test((all[0] ?? []).join(' ')) && !/^SH\s*\d/i.test(all[0]?.[0] ?? '') ? all.slice(1) : all;
+    return body.map((r, i) => ({ row: i + 1, code: r[0]?.trim(), name: r[1]?.trim(), phone: r[2]?.trim(), notes: r[3]?.trim() }));
+  };
+  const tone: Record<string, any> = { new: 'green', skip: 'slate', error: 'red' };
+  return (
+    <Modal open title="Import customers" onClose={onClose}>
+      <Alert>{act.error}</Alert>
+      {done ? (
+        <div className="grid gap-4">
+          <Alert tone="good">Imported {done.summary.new} customers. Your next new customer will be {done.next_id_after}.</Alert>
+          <Button onClick={onDone}>Done</Button>
+        </div>
+      ) : !preview ? (
+        <div className="grid gap-3">
+          <p className="text-sm text-slate-600">Only the customer list is imported (ID, name, phone, notes). No sales or money. Nothing is saved until you confirm.</p>
+          <Field label="Choose a CSV file">
+            <Input type="file" accept=".csv,text/csv" onChange={async (e) => setText(await (e.target.files?.[0]?.text() ?? Promise.resolve('')))} />
+          </Field>
+          <Field label="…or paste rows" hint="Columns: ID, Name, Phone, Notes">
+            <Textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={'SH01,Rida,3237888243,Old ID C01'} />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button kind="secondary" onClick={onClose}>Cancel</Button>
+            <Button disabled={act.busy || !text.trim()} onClick={() => act.run(async () => setPreview(await api('/customers/import', { body: { rows: rows(), dry_run: true } })))}>
+              Check
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-3">
+          <div className="flex flex-wrap gap-2 text-sm">
+            <Badge tone="green">{preview.summary.new} new</Badge>
+            <Badge>{preview.summary.skip} skipped</Badge>
+            <Badge tone="red">{preview.summary.error} problems</Badge>
+            <span className="text-slate-500">Next new customer after this: {preview.next_id_after}</span>
+          </div>
+          <div className="max-h-80 overflow-y-auto">
+            <Table head={['Row', 'ID', 'Name', 'Phone', '']}>
+              {preview.rows.map((r: any) => (
+                <tr key={r.row} className={r.status === 'skip' ? 'text-slate-400' : ''}>
+                  <td className="px-2 py-1.5 text-xs">{r.row}</td>
+                  <td className="px-2 py-1.5 font-mono text-xs">{r.code}</td>
+                  <td className="px-2 py-1.5">{r.name}</td>
+                  <td className="px-2 py-1.5 text-xs">{r.phone}</td>
+                  <td className="px-2 py-1.5 text-right">
+                    <Badge tone={tone[r.status]}>{r.status === 'new' ? 'new' : r.status}</Badge>
+                    {r.message && r.status !== 'new' && <div className="text-[11px] text-slate-500">{r.message}</div>}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button kind="secondary" onClick={() => setPreview(null)}>Back</Button>
+            <Button
+              disabled={act.busy || preview.summary.error > 0 || preview.summary.new === 0}
+              onClick={() => act.run(async () => setDone(await api('/customers/import', { body: { rows: rows() } })))}
+            >
+              Import {preview.summary.new} customers
+            </Button>
+          </div>
+          {preview.summary.error > 0 && <p className="text-xs text-rose-700">Fix the problem rows in your file, then check again.</p>}
+        </div>
+      )}
     </Modal>
   );
 }

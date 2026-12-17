@@ -124,3 +124,30 @@ test('activity log records the person by name', async () => {
   const row: any = await one(db, 'SELECT user_name, user_email FROM audit_log ORDER BY id DESC LIMIT 1');
   assert.equal(row.user_name, 'Umair');
 });
+
+test('customer import: keeps IDs as written, merges exact twins, flags clashes, continues numbering', async () => {
+  const db = freshDb();
+  const ctx = ctxFor(db, '2026-12-18');
+  const rows = [
+    { row: 2, code: 'SH01', name: 'Rida', phone: '3237888243', notes: 'Old ID C01' },
+    { row: 3, code: 'SH 39', name: 'Hamza Aswad' },
+    { row: 4, code: 'SH176', name: 'Abdullah Hashmi', phone: '3034045829' },
+    { row: 5, code: 'SH176', name: 'abdullah hashmi', phone: '3034045829' },
+    { row: 6, code: 'SH202', name: 'Eshal' },
+  ];
+  const preview: any = await catalog.importCustomers(ctx, { rows, dry_run: true });
+  assert.deepEqual(preview.summary, { new: 4, skip: 1, error: 0 });
+  assert.equal(preview.rows[0].code, 'SH01');
+  assert.equal(preview.rows[1].code, 'SH39');
+  assert.equal(preview.next_id_after, 'SH203');
+  const clash: any = await catalog.importCustomers(ctx, { rows: [...rows, { row: 7, code: 'SH202', name: 'Someone else' }], dry_run: true });
+  assert.equal(clash.summary.error, 2);
+  await assert.rejects(catalog.importCustomers(ctx, { rows: [...rows, { row: 7, code: 'SH202', name: 'Someone else' }] }), /Nothing was saved/);
+  await catalog.importCustomers(ctx, { rows });
+  const again: any = await catalog.importCustomers(ctx, { rows, dry_run: true });
+  assert.equal(again.summary.new, 0);
+  const next = await catalog.createCustomer(ctx, { name: 'New person' });
+  assert.equal(next.code, 'SH203');
+  const r = (await catalog.listCustomers(ctx)) as any[];
+  assert.equal(r.find((c) => c.code === 'SH01').phone, '923237888243');
+});

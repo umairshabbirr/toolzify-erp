@@ -24,6 +24,113 @@ export async function listCustomers(ctx: Ctx, q?: string, opts: { owing?: boolea
   );
 }
 
+/** "sh 01" → { code: 'SH01', num: 1 }. Numbers are unique, so SH01 and SH1 count as the same ID. */
+export function parseCode(v: string): { code: string; num: number } {
+  const m = /^SH\s*(\d{1,7})$/i.exec(v.trim());
+  if (!m) throw bad(`Customer ID "${v}" must look like SH123`);
+  return { code: `SH${m[1]}`, num: Number(m[1]) };
+}
+
+async function codeOwner(ctx: Ctx, code: string) {
+  const num = parseCode(code).num;
+  return one<{ code: string; name: string }>(ctx.db, "SELECT code, name FROM customers WHERE code LIKE 'SH%' AND CAST(SUBSTR(code, 3) AS INTEGER) = ?", num);
+}
+
+/** Bulk import of the customer list (no money). dry_run returns a preview; otherwise saves all-or-nothing. */
+export async function importCustomers(ctx: Ctx, body: any) {
+  if (!Array.isArray(body?.rows) || !body.rows.length) throw bad('No rows to import');
+  if (body.rows.length > 1000) throw bad('Import at most 1000 customers at a time');
+  const existing = await all<{ code: string; name: string; phone: string | null; whatsapp: string | null }>(ctx.db, 'SELECT code, name, phone, whatsapp FROM customers');
+  const usedNums = new Map<number, string>();
+  for (const c of existing) {
+    const m = /^SH(\d+)$/i.exec(c.code);
+    if (m) usedNums.set(Number(m[1]), `${c.code} ${c.name}`);
+  }
+  const usedPhones = new Map<string, string>();
+  for (const c of existing) for (const p of [c.phone, c.whatsapp]) if (p) usedPhones.set(p, `${c.code} ${c.name}`);
+  const seq = (await one<{ next_value: number }>(ctx.db, "SELECT next_value FROM sequences WHERE name = 'customer'"))!.next_value;
+
+  type Out = { row: number; code: string | null; name: string; phone: string | null; notes: string | null; status: 'new' | 'skip' | 'error'; message?: string; num?: number };
+  const out: Out[] = [];
+  const batchNums = new Map<number, Out>();
+  // Pass 1: rows that bring their own ID.
+  body.rows.forEach((r: any, i: number) => {
+    const o: Out = { row: Number(r.row ?? i + 1), code: null, name: String(r.name ?? '').trim(), phone: null, notes: r.notes ? String(r.notes).trim().slice(0, 2000) : null, status: 'new' };
+    out.push(o);
+    try {
+      if (!o.name) throw bad('Name is missing');
+      if (o.name.length > 120) throw bad('Name is too long');
+      o.phone = r.phone ? cleanPhone(String(r.phone), 'Phone') : null;
+      if (r.code && String(r.code).trim()) {
+        const p = parseCode(String(r.code));
+        o.code = p.code;
+        o.num = p.num;
+        const twin = batchNums.get(p.num);
+        if (twin) {
+          if (twin.name.toLowerCase() === o.name.toLowerCase() && (twin.phone ?? '') === (o.phone ?? '')) {
+            o.status = 'skip';
+            o.message = `Same as row ${twin.row}, added once`;
+            return;
+          }
+          throw bad(`${p.code} is also used by row ${twin.row} (${twin.name})`);
+        }
+        if (usedNums.has(p.num)) {
+          o.status = 'skip';
+          o.message = `Already in the system as ${usedNums.get(p.num)}`;
+          return;
+        }
+        batchNums.set(p.num, o);
+      }
+    } catch (e) {
+      o.status = 'error';
+      o.message = (e as Error).message;
+    }
+  });
+  // Rows whose ID clashes with a later row are errors too.
+  for (const o of out) {
+    if (o.status === 'error' && o.num !== undefined && batchNums.get(o.num)?.status === 'new') {
+      const first = batchNums.get(o.num)!;
+      first.status = 'error';
+      first.message = `${first.code} is also used by row ${o.row} (${o.name})`;
+    }
+  }
+  // Pass 2: rows without an ID get the next free numbers, after everything already used.
+  let next = Math.max(seq, ...[...batchNums.keys()].map((n) => n + 1), ...[...usedNums.keys()].map((n) => n + 1));
+  for (const o of out) {
+    if (o.status !== 'new' || o.code) continue;
+    o.num = next++;
+    o.code = `SH${o.num}`;
+    o.message = 'New ID';
+  }
+  // Phones must stay unique.
+  const batchPhones = new Map<string, Out>();
+  for (const o of out) {
+    if (o.status !== 'new' || !o.phone) continue;
+    if (usedPhones.has(o.phone)) {
+      o.status = 'error';
+      o.message = `Phone already belongs to ${usedPhones.get(o.phone)}`;
+    } else if (batchPhones.has(o.phone)) {
+      o.status = 'error';
+      o.message = `Same phone as row ${batchPhones.get(o.phone)!.row}`;
+    } else batchPhones.set(o.phone, o);
+  }
+  const summary = { new: out.filter((o) => o.status === 'new').length, skip: out.filter((o) => o.status === 'skip').length, error: out.filter((o) => o.status === 'error').length };
+  const maxNum = Math.max(seq - 1, ...out.filter((o) => o.status === 'new').map((o) => o.num!));
+  const preview = { summary, next_id_after: `SH${maxNum + 1}`, rows: out.map(({ num, ...o }) => o) };
+  if (body.dry_run) return preview;
+  if (summary.error) throw bad(`Fix the ${summary.error} problem row(s) first. Nothing was saved`);
+  if (!summary.new) throw bad('Nothing new to import');
+  const stmts = [];
+  for (const o of out.filter((x) => x.status === 'new')) {
+    const id = await ctx.alloc('customers');
+    stmts.push(stmt(ctx.db, 'INSERT INTO customers (id, code, name, phone, whatsapp, notes) VALUES (?, ?, ?, ?, ?, ?)', id, o.code, o.name, o.phone, o.phone, o.notes));
+  }
+  stmts.push(stmt(ctx.db, "UPDATE sequences SET next_value = ? WHERE name = 'customer' AND next_value < ?", maxNum + 1, maxNum + 1));
+  stmts.push(audit(ctx, 'import', 'customers', null, null, { count: summary.new, skipped: summary.skip, codes: out.filter((o) => o.status === 'new').map((o) => o.code) }));
+  await ctx.db.batch(stmts);
+  return preview;
+}
+
 function cleanPhone(v: unknown, name: string): string | null {
   const s = str(v, name, { max: 30 });
   if (!s) return null;
@@ -44,20 +151,20 @@ export async function createCustomer(ctx: Ctx, body: any) {
   let code: string;
   const manual = str(body.code, 'Customer ID', { max: 20 });
   if (manual) {
-    // An existing customer keeping their old number from 2026.
-    const m = /^SH\s*(\d+)$/i.exec(manual);
-    if (!m) throw bad('Customer ID must look like SH123');
-    code = `SH${Number(m[1])}`;
+    // An existing customer keeping their old number, written exactly as before (SH01 stays SH01).
+    const parsed = parseCode(manual);
+    code = parsed.code;
     const seq = await one<{ next_value: number }>(ctx.db, "SELECT next_value FROM sequences WHERE name = 'customer'");
-    if (Number(m[1]) >= seq!.next_value) {
-      stmts.push(stmt(ctx.db, "UPDATE sequences SET next_value = ? WHERE name = 'customer'", Number(m[1]) + 1));
+    if (parsed.num >= seq!.next_value) {
+      stmts.push(stmt(ctx.db, "UPDATE sequences SET next_value = ? WHERE name = 'customer'", parsed.num + 1));
     }
   } else {
     const n = await nextNumber(ctx, 'customer');
     code = `SH${n.value}`;
     stmts.push(n.stmt);
   }
-  if (await one(ctx.db, 'SELECT id FROM customers WHERE code = ?', code)) throw bad(`${code} is already used by another customer`);
+  const taken = await codeOwner(ctx, code);
+  if (taken) throw bad(`${code} is already used by ${taken.code} ${taken.name}`);
   if (phone) {
     const dup = await one<{ code: string; name: string }>(ctx.db, 'SELECT code, name FROM customers WHERE phone = ? OR whatsapp = ?', phone, phone);
     if (dup && !body.allow_duplicate_phone) throw bad(`This phone already belongs to ${dup.code} ${dup.name}`);
