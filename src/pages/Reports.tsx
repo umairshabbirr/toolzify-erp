@@ -56,7 +56,7 @@ function Profit({ q }: { q: string }) {
   return (
     <>
       <Alert>{r.error}</Alert>
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
+      <div className="stagger mb-4 grid gap-4 sm:grid-cols-3">
         <Stat label="Sales" value={money(d?.revenue)} hint={d?.other_income ? `+ ${money(d.other_income)} other income` : undefined} />
         <Stat label="Business expenses" value={money(d?.expense_total)} />
         <Stat label="Profit" value={money(d?.profit)} tone={d && d.profit < 0 ? 'bad' : 'good'} />
@@ -118,7 +118,7 @@ function Personal({ q }: { q: string }) {
   return (
     <>
       <Alert>{r.error}</Alert>
-      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+      <div className="stagger mb-4 grid gap-4 sm:grid-cols-2">
         <Stat label="Personal spending" value={money(d?.total)} />
         <Stat label="Put into the business" value={money(d?.put_into_business)} hint="Owner capital, not spending" />
       </div>
@@ -136,7 +136,7 @@ function Owed() {
   return (
     <>
       <Alert>{r.error}</Alert>
-      <div className="mb-4 grid gap-3 sm:grid-cols-5">
+      <div className="stagger mb-4 grid gap-4 sm:grid-cols-5">
         <Stat label="Total owed" value={money(d?.total)} />
         <Stat label="0–7 days" value={money(d?.buckets.d0_7)} />
         <Stat label="8–30 days" value={money(d?.buckets.d8_30)} tone="warn" />
@@ -184,13 +184,13 @@ function Trend() {
             <td className={`px-2 py-2 font-medium ${m.profit < 0 ? 'text-rose-700' : ''}`}>{money(m.profit)}</td>
             <td className="px-2 py-2">{money(m.personal_spending)}</td>
             <td className="px-2 py-2 w-40">
-              <div className="h-1.5 rounded bg-violet-600" style={{ width: `${(m.sales / max) * 100}%` }} title="Sales" />
-              <div className="mt-0.5 h-1.5 rounded bg-slate-400" style={{ width: `${(m.business_expenses / max) * 100}%` }} title="Business costs" />
+              <div className="h-1.5 rounded bg-[#6d28d9] dark:bg-[#8b5cf6]" style={{ width: `${(m.sales / max) * 100}%` }} title="Sales" />
+              <div className="mt-0.5 h-1.5 rounded bg-[#0d9488]" style={{ width: `${(m.business_expenses / max) * 100}%` }} title="Business costs" />
             </td>
           </tr>
         ))}
       </Table>
-      <p className="mt-3 text-xs text-slate-500">Purple bar: sales. Grey bar: business costs.</p>
+      <p className="mt-3 text-xs text-slate-500">Purple bar: sales. Teal bar: business costs.</p>
     </Card>
   );
 }

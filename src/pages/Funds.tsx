@@ -30,14 +30,14 @@ export default function Funds() {
       <p className="mb-4 text-sm text-slate-600">
         Funds are labels on your personal money. Putting money into a fund is not spending. It only spends when you record a personal expense and pick the fund.
       </p>
-      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+      <div className="stagger mb-5 grid gap-3 sm:grid-cols-3">
         <Stat label="Personal money" value={money(s?.personal_money)} />
         <Stat label="In funds" value={money(s?.in_funds)} />
         <Stat label="Not in a fund yet" value={money(s?.unallocated)} tone={s && s.unallocated < 0 ? 'bad' : s?.unallocated > 0 ? 'warn' : 'default'} hint={s && s.unallocated < 0 ? 'Funds hold more than your wallets. Check for spending recorded without a fund.' : undefined} />
       </div>
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="stagger mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {active.map((f: any) => (
-          <div key={f.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div key={f.id} className="glass rounded-3xl p-4 transition hover:-translate-y-0.5">
             <div className="flex items-center justify-between text-xs font-medium uppercase tracking-wide text-slate-500">
               <span>{f.name}</span>
               <span>{f.percent_bp / 100}%</span>

@@ -11,7 +11,7 @@ export function SalesList() {
     <Page
       title="Sales"
       actions={
-        <Link to="/sales/new" className="rounded-lg bg-violet-700 px-3 py-2 text-sm font-medium text-white hover:bg-violet-800">
+        <Link to="/sales/new" className="brand-gradient inline-flex items-center rounded-2xl px-4 py-2 text-sm font-semibold text-[#fff] shadow-lg shadow-violet-700/25 transition hover:-translate-y-0.5">
           New sale
         </Link>
       }
@@ -19,7 +19,7 @@ export function SalesList() {
       <Alert>{error}</Alert>
       <div className="mb-3 flex flex-wrap gap-2">
         {['', 'unpaid', 'partly paid', 'paid', 'void'].map((s) => (
-          <button key={s} onClick={() => setStatus(s)} className={`rounded-full px-3 py-1 text-xs ${status === s ? 'bg-violet-700 text-white' : 'border border-slate-300 bg-white'}`}>
+          <button key={s} onClick={() => setStatus(s)} className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${status === s ? 'brand-gradient text-[#fff] shadow-md shadow-violet-700/25' : 'glass text-slate-700 hover:-translate-y-0.5'}`}>
             {s || 'All'}
           </button>
         ))}

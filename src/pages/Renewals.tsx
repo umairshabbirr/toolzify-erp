@@ -41,7 +41,8 @@ export default function Renewals() {
               <h2 className="text-sm font-semibold text-slate-700">{label}</h2>
               <Badge tone={key === 'overdue' ? 'red' : key === 'later' ? 'slate' : 'amber'}>{board.data?.[key]?.length ?? 0}</Badge>
             </div>
-            <div className="space-y-2">
+            <div className="stagger space-y-2">
+              {(board.data?.[key] ?? []).length === 0 && <div className="rounded-3xl border border-dashed border-slate-300/70 p-5 text-center text-xs text-slate-400">Nothing here</div>}
               {(board.data?.[key] ?? []).map((s) => {
                 const link = waLink(s.whatsapp ?? s.phone, message(s));
                 return (
@@ -62,14 +63,14 @@ export default function Renewals() {
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
                       {link ? (
-                        <a href={link} target="_blank" rel="noreferrer" className="rounded-md bg-emerald-600 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-700">
+                        <a href={link} target="_blank" rel="noreferrer" className="rounded-xl bg-[#059669] px-2.5 py-1 text-xs font-semibold text-[#fff] shadow-md shadow-emerald-600/25 transition hover:-translate-y-0.5">
                           WhatsApp
                         </a>
                       ) : (
                         <span className="text-xs text-slate-400">No number</span>
                       )}
                       <button
-                        className="rounded-md bg-violet-700 px-2 py-1 text-xs font-medium text-white hover:bg-violet-800"
+                        className="brand-gradient rounded-xl px-2.5 py-1 text-xs font-semibold text-[#fff] shadow-md shadow-violet-700/25 transition hover:-translate-y-0.5"
                         onClick={() => nav(`/sales/new?renew=${s.id}&customer=${s.customer_id}&product=${s.product_id ?? ''}&price=${s.price}`)}
                       >
                         Renew

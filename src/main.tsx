@@ -1,6 +1,9 @@
-import { StrictMode, useCallback, useEffect, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router';
+import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
+import {
+  Activity as ActivityIcon, BarChart3, Boxes, CalendarClock, LayoutDashboard, LogOut, Menu, Moon, PiggyBank, Plus, Search, Settings, ShoppingBag, Sun, Users, Wallet, X,
+} from 'lucide-react';
 import './index.css';
 import { api, ApiError } from './api.ts';
 import Login from './pages/Login.tsx';
@@ -16,18 +19,64 @@ import Receipt from './pages/Receipt.tsx';
 import Funds from './pages/Funds.tsx';
 import Reports from './pages/Reports.tsx';
 
-const NAV = [
-  ['/', 'Dashboard'],
-  ['/renewals', 'Renewals'],
-  ['/sales', 'Sales'],
-  ['/customers', 'Customers'],
-  ['/money', 'Money'],
-  ['/funds', 'Funds'],
-  ['/reports', 'Reports'],
-  ['/products', 'Products'],
-  ['/setup', 'Setup'],
-  ['/activity', 'Activity log'],
-] as const;
+const NAV: [string, string, ReactNode][] = [
+  ['/', 'Dashboard', <LayoutDashboard size={18} />],
+  ['/renewals', 'Renewals', <CalendarClock size={18} />],
+  ['/sales', 'Sales', <ShoppingBag size={18} />],
+  ['/customers', 'Customers', <Users size={18} />],
+  ['/money', 'Money', <Wallet size={18} />],
+  ['/funds', 'Funds', <PiggyBank size={18} />],
+  ['/reports', 'Reports', <BarChart3 size={18} />],
+  ['/products', 'Products', <Boxes size={18} />],
+];
+const NAV_BOTTOM: [string, string, ReactNode][] = [
+  ['/setup', 'Setup', <Settings size={18} />],
+  ['/activity', 'Activity log', <ActivityIcon size={18} />],
+];
+
+export function useTheme() {
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
+  const set = (d: boolean) => {
+    setDark(d);
+    document.documentElement.classList.toggle('dark', d);
+    localStorage.setItem('tz-theme', d ? 'dark' : 'light');
+  };
+  return { dark, set };
+}
+
+function Background() {
+  return (
+    <div className="app-bg" aria-hidden>
+      <span />
+      <span />
+      <span />
+    </div>
+  );
+}
+
+function greeting(today?: string) {
+  const h = new Date(Date.now() + 5 * 3600_000).getUTCHours();
+  const g = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  return today ? g : g;
+}
+
+function NavItem({ to, label, icon, onClick }: { to: string; label: string; icon: ReactNode; onClick: () => void }) {
+  return (
+    <NavLink
+      to={to}
+      end={to === '/'}
+      onClick={onClick}
+      className={({ isActive }) =>
+        `group relative flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition duration-200 ${
+          isActive ? 'brand-gradient text-[#fff] shadow-lg shadow-violet-700/30' : 'text-slate-600 hover:bg-white/60 hover:text-slate-900 dark:hover:bg-white/5'
+        }`
+      }
+    >
+      <span className="transition group-hover:scale-110">{icon}</span>
+      {label}
+    </NavLink>
+  );
+}
 
 function Shell() {
   const [me, setMe] = useState<{ data: { email: string; role: string; today: string } | null; error: string | null; out: boolean; loading: boolean }>({ data: null, error: null, out: false, loading: true });
@@ -38,61 +87,109 @@ function Shell() {
   }, []);
   useEffect(check, [check]);
   const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const theme = useTheme();
   const loc = useLocation();
+  const nav = useNavigate();
+  const isReceipt = loc.pathname.startsWith('/receipt/');
+  useEffect(() => {
+    // Receipts are always light, so the saved picture looks the same for every customer.
+    if (isReceipt) document.documentElement.classList.remove('dark');
+    else document.documentElement.classList.toggle('dark', theme.dark);
+  }, [isReceipt, theme.dark]);
+
   const signOut = async () => {
     await api('/auth/logout', { body: {} }).catch(() => {});
     setMe({ data: null, error: null, out: true, loading: false });
   };
-  if (me.loading) return <div className="p-6 text-sm text-slate-500">Loading…</div>;
+
+  if (me.loading)
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <Background />
+        <img src="/icon.png" alt="" className="h-14 w-14 animate-pulse rounded-2xl shadow-xl" />
+      </div>
+    );
   if (me.out) return <Login onSignedIn={check} />;
-  if (loc.pathname.startsWith('/receipt/')) return <Routes><Route path="/receipt/:id" element={<Receipt />} /></Routes>;
+  if (isReceipt) return <Routes><Route path="/receipt/:id" element={<Receipt />} /></Routes>;
   if (me.error) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-md rounded-xl border border-rose-200 bg-white p-6 text-center shadow-sm">
-          <img src="/logo-side.png" alt="Toolzify" className="mx-auto mb-2 h-24" />
+        <Background />
+        <div className="glass max-w-md rounded-3xl p-8 text-center">
+          <img src="/icon.png" alt="Toolzify" className="mx-auto mb-4 h-14 w-14 rounded-2xl" />
           <p className="text-sm text-rose-700">{me.error}</p>
         </div>
       </div>
     );
   }
+  const initial = (me.data?.email ?? '?')[0].toUpperCase();
+  const close = () => setOpen(false);
+
   return (
     <div className="min-h-screen md:flex">
-      <aside className={`no-print fixed inset-y-0 left-0 z-40 w-60 transform border-r border-slate-200 bg-white transition md:static md:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="flex items-center gap-2 px-4 py-4">
-          <img src="/icon.png" alt="" className="h-9 w-9 rounded-lg" />
-          <div>
-            <div className="text-sm font-semibold text-slate-900">Toolzify</div>
-            <div className="text-xs text-slate-500">Business OS</div>
+      <Background />
+      <aside
+        className={`no-print fixed inset-y-0 left-0 z-40 flex w-72 transform flex-col p-3 transition duration-300 md:sticky md:top-0 md:h-screen md:w-64 md:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
+      >
+        <div className="glass flex h-full flex-col rounded-3xl p-3">
+          <div className="flex items-center gap-3 px-2 pb-5 pt-2">
+            <img src="/icon.png" alt="" className="h-10 w-10 rounded-xl shadow-lg shadow-violet-700/30" />
+            <div className="min-w-0">
+              <div className="brand-text text-base font-extrabold leading-tight">Toolzify</div>
+              <div className="text-[11px] font-medium uppercase tracking-widest text-slate-500">Business OS</div>
+            </div>
+            <button className="ml-auto rounded-xl p-1.5 text-slate-500 md:hidden" onClick={close} aria-label="Close menu"><X size={18} /></button>
+          </div>
+          <nav className="flex-1 space-y-1 overflow-y-auto">
+            {NAV.map(([to, label, icon]) => <NavItem key={to} to={to} label={label} icon={icon} onClick={close} />)}
+          </nav>
+          <div className="space-y-1 border-t border-slate-200/60 pt-3">
+            {NAV_BOTTOM.map(([to, label, icon]) => <NavItem key={to} to={to} label={label} icon={icon} onClick={close} />)}
+            <button onClick={signOut} className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-rose-50 hover:text-rose-700">
+              <LogOut size={18} /> Sign out
+            </button>
           </div>
         </div>
-        <nav className="px-2">
-          {NAV.map(([to, label]) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === '/'}
-              onClick={() => setOpen(false)}
-              className={({ isActive }) => `block rounded-lg px-3 py-2 text-sm ${isActive ? 'bg-violet-50 font-medium text-violet-800' : 'text-slate-700 hover:bg-slate-50'}`}
-            >
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="absolute bottom-0 w-full border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-          <div className="truncate">{me.data?.email}</div>
-          <button onClick={signOut} className="mt-1 font-medium text-violet-700 hover:underline">Sign out</button>
-        </div>
       </aside>
-      {open && <div className="fixed inset-0 z-30 bg-slate-900/30 md:hidden" onClick={() => setOpen(false)} />}
+      {open && <div className="fixed inset-0 z-30 animate-fade bg-[#0e0a1c]/30 backdrop-blur-sm md:hidden" onClick={close} />}
+
       <main className="min-w-0 flex-1">
-        <div className="no-print flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 md:hidden">
-          <button onClick={() => setOpen(true)} className="rounded-lg border border-slate-300 px-2 py-1 text-sm" aria-label="Menu">
-            ☰
-          </button>
-          <img src="/icon.png" alt="" className="h-7 w-7 rounded-md" />
-          <span className="text-sm font-semibold">Toolzify ERP</span>
-        </div>
+        <header className="no-print sticky top-0 z-20 px-3 pt-3 md:px-8">
+          <div className="glass flex items-center gap-3 rounded-3xl px-3 py-2.5 md:px-4">
+            <button onClick={() => setOpen(true)} className="rounded-xl p-2 text-slate-600 md:hidden" aria-label="Menu"><Menu size={20} /></button>
+            <div className="hidden text-sm md:block">
+              <span className="text-slate-500">{greeting()},</span> <span className="font-semibold text-slate-900">Toolzify</span>
+            </div>
+            <form
+              className="relative ml-auto flex-1 md:max-w-sm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                nav(`/customers?q=${encodeURIComponent(q)}`);
+              }}
+            >
+              <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search customers, SH ID or phone…"
+                className="w-full rounded-2xl border border-slate-200/70 bg-white/60 py-2 pl-10 pr-3 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-violet-400 focus:outline-none focus:ring-4 focus:ring-violet-500/15"
+              />
+            </form>
+            <button onClick={() => nav('/sales/new')} className="brand-gradient hidden items-center gap-1.5 rounded-2xl px-3.5 py-2 text-sm font-semibold text-[#fff] shadow-lg shadow-violet-700/25 transition hover:-translate-y-0.5 sm:inline-flex">
+              <Plus size={16} /> New sale
+            </button>
+            <div className="flex rounded-2xl bg-slate-100/80 p-1 text-xs font-semibold">
+              <button onClick={() => theme.set(false)} className={`flex items-center gap-1 rounded-xl px-2 py-1.5 transition ${!theme.dark ? 'bg-white text-slate-900 shadow' : 'text-slate-500'}`} aria-label="Light mode">
+                <Sun size={14} /> <span className="hidden lg:inline">Light</span>
+              </button>
+              <button onClick={() => theme.set(true)} className={`flex items-center gap-1 rounded-xl px-2 py-1.5 transition ${theme.dark ? 'bg-slate-300 text-slate-900 shadow' : 'text-slate-500'}`} aria-label="Dark mode">
+                <Moon size={14} /> <span className="hidden lg:inline">Dark</span>
+              </button>
+            </div>
+            <div title={me.data?.email} className="brand-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-sm font-bold text-[#fff] shadow-lg shadow-violet-700/30">{initial}</div>
+          </div>
+        </header>
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/renewals" element={<Renewals />} />
@@ -107,7 +204,7 @@ function Shell() {
           <Route path="/products" element={<Products />} />
           <Route path="/setup" element={<Setup />} />
           <Route path="/activity" element={<Activity />} />
-          <Route path="*" element={<div className="p-6 text-sm text-slate-600">Page not found.</div>} />
+          <Route path="*" element={<div className="p-8 text-sm text-slate-600">Page not found.</div>} />
         </Routes>
       </main>
     </div>

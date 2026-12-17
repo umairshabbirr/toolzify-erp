@@ -1,6 +1,128 @@
 @import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Toolzify brand purple (from the TZ logo), used as the "violet" scale everywhere. */
+@theme {
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-violet-50: #f6f1fc;
+  --color-violet-100: #ece2f8;
+  --color-violet-200: #d9c6f0;
+  --color-violet-300: #c8afdf;
+  --color-violet-400: #a57fd0;
+  --color-violet-500: #8450bd;
+  --color-violet-600: #6d33a8;
+  --color-violet-700: #61279b;
+  --color-violet-800: #491f79;
+  --color-violet-900: #3d1b68;
+  --color-violet-950: #27144a;
+  --animate-rise: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-pop: pop 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-fade: fade 0.2s ease-out both;
+  --animate-float: float 18s ease-in-out infinite;
+}
+
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes pop { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes float {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(40px, -30px) scale(1.08); }
+  66% { transform: translate(-30px, 25px) scale(0.95); }
+}
+@keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+
+/* Dark mode: flip the neutral scale to deep brand-tinted tones so every page follows without per-page work. */
+.dark {
+  color-scheme: dark;
+  --color-white: #1a1030;
+  --color-slate-50: #1f1638;
+  --color-slate-100: #271c44;
+  --color-slate-200: #352a55;
+  --color-slate-300: #4a3e6c;
+  --color-slate-400: #81779e;
+  --color-slate-500: #a69ec0;
+  --color-slate-600: #c4bdd9;
+  --color-slate-700: #dcd6ec;
+  --color-slate-800: #ece9f6;
+  --color-slate-900: #f7f5fc;
+  --color-violet-50: rgb(139 92 246 / 0.14);
+  --color-violet-100: rgb(139 92 246 / 0.22);
+  --color-violet-200: rgb(139 92 246 / 0.32);
+  --color-violet-700: #c4b5fd;
+  --color-violet-800: #ddd6fe;
+  --color-emerald-50: rgb(16 185 129 / 0.12);
+  --color-emerald-100: rgb(16 185 129 / 0.2);
+  --color-emerald-200: rgb(16 185 129 / 0.3);
+  --color-emerald-700: #34d399;
+  --color-emerald-800: #6ee7b7;
+  --color-rose-50: rgb(244 63 94 / 0.12);
+  --color-rose-100: rgb(244 63 94 / 0.2);
+  --color-rose-200: rgb(244 63 94 / 0.3);
+  --color-rose-300: rgb(244 63 94 / 0.45);
+  --color-rose-700: #fb7185;
+  --color-rose-800: #fda4af;
+  --color-amber-100: rgb(245 158 11 / 0.2);
+  --color-amber-700: #fbbf24;
+  --color-amber-800: #fcd34d;
+  --color-sky-50: rgb(14 165 233 / 0.12);
+  --color-sky-100: rgb(14 165 233 / 0.2);
+  --color-sky-200: rgb(14 165 233 / 0.3);
+  --color-sky-800: #7dd3fc;
+}
+
+html { -webkit-font-smoothing: antialiased; }
+body {
+  @apply min-h-screen font-sans text-slate-800;
+  background: #f4f0fb;
+}
+.dark body { background: #0e0a1c; }
+
+/* Soft animated brand orbs behind the app */
+.app-bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.app-bg span { position: absolute; border-radius: 9999px; filter: blur(80px); opacity: 0.55; animation: var(--animate-float); }
+.app-bg span:nth-child(1) { width: 42rem; height: 42rem; left: -12rem; top: -14rem; background: radial-gradient(circle, #c8afdf, transparent 70%); }
+.app-bg span:nth-child(2) { width: 36rem; height: 36rem; right: -10rem; top: 20%; background: radial-gradient(circle, #a5b4fc, transparent 70%); animation-delay: -6s; }
+.app-bg span:nth-child(3) { width: 30rem; height: 30rem; left: 30%; bottom: -14rem; background: radial-gradient(circle, #f0abfc, transparent 70%); animation-delay: -12s; opacity: 0.35; }
+.dark .app-bg span { opacity: 0.35; }
+.dark .app-bg span:nth-child(1) { background: radial-gradient(circle, #61279b, transparent 70%); }
+.dark .app-bg span:nth-child(2) { background: radial-gradient(circle, #3730a3, transparent 70%); }
+.dark .app-bg span:nth-child(3) { background: radial-gradient(circle, #86198f, transparent 70%); }
+
+/* Glass surfaces */
+.glass {
+  background: rgb(255 255 255 / 0.62);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgb(255 255 255 / 0.75);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.6) inset, 0 10px 30px -12px rgb(61 27 104 / 0.18);
+}
+.dark .glass {
+  background: rgb(30 20 56 / 0.55);
+  border-color: rgb(255 255 255 / 0.08);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 10px 30px -12px rgb(0 0 0 / 0.5);
+}
+.brand-gradient { background-image: linear-gradient(135deg, #27144a 0%, #61279b 55%, #8450bd 100%); }
+.brand-text { background-image: linear-gradient(135deg, #3d1b68, #8450bd); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.dark .brand-text { background-image: linear-gradient(135deg, #ddd6fe, #a57fd0); }
+
+/* Gentle staggered entrance for grids of cards */
+.stagger > * { animation: var(--animate-rise); }
+.stagger > *:nth-child(2) { animation-delay: 40ms; }
+.stagger > *:nth-child(3) { animation-delay: 80ms; }
+.stagger > *:nth-child(4) { animation-delay: 120ms; }
+.stagger > *:nth-child(5) { animation-delay: 160ms; }
+.stagger > *:nth-child(n + 6) { animation-delay: 200ms; }
+
+.skeleton { background: linear-gradient(90deg, rgb(139 92 246 / 0.08), rgb(139 92 246 / 0.18), rgb(139 92 246 / 0.08)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
 
 @media print {
-  .no-print { display: none !important; }
-  body { background: white; }
+  .no-print, .app-bg { display: none !important; }
+  body { background: white !important; }
+  .glass { background: white !important; box-shadow: none !important; backdrop-filter: none !important; }
 }

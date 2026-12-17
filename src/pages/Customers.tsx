@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { api, fmtDate, money, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Stat, statusTone, Table, Textarea, useAction, useApi } from '../ui.tsx';
 import { OpeningSubscriptionModal } from './Renewals.tsx';
 
 export function CustomersList() {
-  const [q, setQ] = useState('');
+  const [params] = useSearchParams();
+  const [q, setQ] = useState(params.get('q') ?? '');
+  useEffect(() => setQ(params.get('q') ?? ''), [params]);
   const [owing, setOwing] = useState(false);
   const list = useApi<any[]>(`/customers?q=${encodeURIComponent(q)}${owing ? '&owing=1' : ''}`, [q, owing]);
   const [open, setOpen] = useState(false);
@@ -88,7 +90,7 @@ export function CustomerDetail() {
       actions={
         d && (
           <>
-            <Link to={`/sales/new?customer=${d.id}`} className="rounded-lg bg-violet-700 px-3 py-2 text-sm font-medium text-white hover:bg-violet-800">
+            <Link to={`/sales/new?customer=${d.id}`} className="brand-gradient inline-flex items-center rounded-2xl px-4 py-2 text-sm font-semibold text-[#fff] shadow-lg shadow-violet-700/25 transition hover:-translate-y-0.5">
               New sale
             </Link>
             <Button kind="secondary" onClick={() => setEdit(true)}>Edit</Button>

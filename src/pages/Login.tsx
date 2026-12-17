@@ -1,22 +1,72 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ArrowRight, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { api } from '../api.ts';
-import { Alert, Button, Field, Input, useAction } from '../ui.tsx';
+import { useAction } from '../ui.tsx';
 
-/** Branded sign-in screen. Shows the one-time setup form until the owner has a password. */
+// Always dark and branded, whatever theme the app is in (explicit colours, not the theme tokens).
 export default function Login({ onSignedIn }: { onSignedIn: () => void }) {
   const [mode, setMode] = useState<'login' | 'setup' | null>(null);
   useEffect(() => {
     api<{ needs_setup: boolean }>('/auth/status').then((s) => setMode(s.needs_setup ? 'setup' : 'login')).catch(() => setMode('login'));
   }, []);
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-violet-800 via-violet-700 to-fuchsia-600 p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-7 shadow-2xl">
-        <img src="/logo-side.png" alt="Toolzify" className="mx-auto mb-1 h-20" />
-        <p className="mb-6 text-center text-sm text-slate-500">Business OS</p>
-        {mode === 'login' && <LoginForm onSignedIn={onSignedIn} onReset={() => setMode('setup')} />}
-        {mode === 'setup' && <SetupForm onDone={() => setMode('login')} onBack={() => setMode('login')} />}
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#0b0817] p-4 font-sans">
+      <div className="pointer-events-none absolute inset-0" aria-hidden>
+        <div className="absolute -left-40 -top-40 h-[36rem] w-[36rem] animate-float rounded-full bg-[radial-gradient(circle,#61279b_0%,transparent_65%)] opacity-60 blur-3xl" />
+        <div className="absolute -bottom-48 -right-32 h-[34rem] w-[34rem] animate-float rounded-full bg-[radial-gradient(circle,#3d1b68_0%,transparent_65%)] opacity-70 blur-3xl [animation-delay:-8s]" />
+        <div className="absolute left-1/2 top-1/3 h-72 w-72 animate-float rounded-full bg-[radial-gradient(circle,#a57fd0_0%,transparent_65%)] opacity-20 blur-3xl [animation-delay:-4s]" />
+      </div>
+      <div className="relative w-full max-w-md animate-pop overflow-hidden rounded-[2rem] border border-[#ffffff14] bg-[#ffffff0a] p-8 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.7)] backdrop-blur-2xl md:p-10">
+        <div className="pointer-events-none absolute -left-24 -top-24 h-56 w-56 rounded-full bg-[radial-gradient(circle,#8450bd_0%,transparent_70%)] opacity-70 blur-2xl" aria-hidden />
+        <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-[#c8afdf80] to-transparent" aria-hidden />
+        <div className="relative">
+          <div className="mb-8 flex flex-col items-center text-center">
+            <img src="/icon.png" alt="Toolzify" className="mb-5 h-16 w-16 rounded-2xl shadow-[0_10px_40px_-5px_rgba(132,80,189,0.6)]" />
+            <h1 className="bg-gradient-to-r from-[#ffffff] to-[#c8afdf] bg-clip-text text-3xl font-bold tracking-tight text-transparent">
+              {mode === 'setup' ? 'Set your password' : 'Welcome back'}
+            </h1>
+            <p className="mt-2 text-sm text-[#ffffff99]">{mode === 'setup' ? 'One-time owner setup for Toolzify Business OS' : 'Sign in to Toolzify Business OS'}</p>
+          </div>
+          {mode === 'login' && <LoginForm onSignedIn={onSignedIn} onReset={() => setMode('setup')} />}
+          {mode === 'setup' && <SetupForm onDone={() => setMode('login')} onBack={() => setMode('login')} />}
+          {mode === null && <div className="h-40" />}
+          <p className="mt-8 flex items-center justify-center gap-1.5 text-xs text-[#ffffff66]">
+            <ShieldCheck size={14} /> Private system · encrypted connection
+          </p>
+        </div>
       </div>
     </div>
+  );
+}
+
+function DarkInput({ icon, label, trailing, ...p }: React.InputHTMLAttributes<HTMLInputElement> & { icon: ReactNode; label: string; trailing?: ReactNode }) {
+  return (
+    <label className="group flex items-center gap-3 rounded-2xl border border-[#ffffff1a] bg-[#ffffff0d] px-4 py-2.5 transition focus-within:border-[#a57fd0] focus-within:bg-[#ffffff14] focus-within:shadow-[0_0_0_4px_rgba(132,80,189,0.2)]">
+      <span className="text-[#ffffff66] transition group-focus-within:text-[#c8afdf]">{icon}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-[11px] font-medium text-[#ffffff80]">{label}</span>
+        <input {...p} className="w-full bg-transparent text-[15px] text-[#ffffff] placeholder:text-[#ffffff40] focus:outline-none" />
+      </span>
+      {trailing}
+    </label>
+  );
+}
+
+function Err({ children }: { children: ReactNode }) {
+  if (!children) return null;
+  return <div className="animate-pop rounded-2xl border border-[#f43f5e4d] bg-[#f43f5e1a] px-4 py-3 text-sm text-[#fda4af]">{children}</div>;
+}
+
+function Submit({ busy, children }: { busy: boolean; children: ReactNode }) {
+  return (
+    <button
+      type="submit"
+      disabled={busy}
+      className="group flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#61279b] via-[#7b3fc0] to-[#a57fd0] py-3.5 text-[15px] font-semibold text-[#ffffff] shadow-[0_15px_40px_-10px_rgba(132,80,189,0.8)] transition hover:-translate-y-0.5 hover:shadow-[0_20px_50px_-10px_rgba(132,80,189,0.9)] active:scale-[0.99] disabled:opacity-60"
+    >
+      {busy ? 'Please wait…' : children}
+      {!busy && <ArrowRight size={18} className="transition group-hover:translate-x-1" />}
+    </button>
   );
 }
 
@@ -24,6 +74,7 @@ function LoginForm({ onSignedIn, onReset }: { onSignedIn: () => void; onReset: (
   const act = useAction();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [show, setShow] = useState(false);
   return (
     <form
       className="grid gap-4"
@@ -35,15 +86,27 @@ function LoginForm({ onSignedIn, onReset }: { onSignedIn: () => void; onReset: (
         });
       }}
     >
-      <Alert>{act.error}</Alert>
-      <Field label="Email">
-        <Input type="email" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} required />
-      </Field>
-      <Field label="Password">
-        <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-      </Field>
-      <Button type="submit" disabled={act.busy} className="w-full py-2.5">{act.busy ? 'Signing in…' : 'Sign in'}</Button>
-      <button type="button" onClick={onReset} className="text-center text-xs text-slate-500 hover:text-violet-700">Forgot password? Reset with setup code</button>
+      <Err>{act.error}</Err>
+      <DarkInput icon={<Mail size={18} />} label="Email" type="email" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@toolzify.co" required />
+      <DarkInput
+        icon={<Lock size={18} />}
+        label="Password"
+        type={show ? 'text' : 'password'}
+        autoComplete="current-password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        placeholder="••••••••••"
+        required
+        trailing={
+          <button type="button" onClick={() => setShow(!show)} className="rounded-lg p-1 text-[#ffffff66] transition hover:text-[#ffffff]" aria-label={show ? 'Hide password' : 'Show password'}>
+            {show ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
+        }
+      />
+      <Submit busy={act.busy}>Sign in</Submit>
+      <button type="button" onClick={onReset} className="text-center text-xs text-[#ffffff80] transition hover:text-[#c8afdf]">
+        Forgot password? Reset with your setup code
+      </button>
     </form>
   );
 }
@@ -56,8 +119,8 @@ function SetupForm({ onDone, onBack }: { onDone: () => void; onBack: () => void 
   if (ok) {
     return (
       <div className="grid gap-4">
-        <Alert tone="good">Password saved. Sign in with it now.</Alert>
-        <Button onClick={onDone}>Go to sign in</Button>
+        <div className="rounded-2xl border border-[#10b9814d] bg-[#10b9811a] px-4 py-3 text-sm text-[#6ee7b7]">Password saved. Sign in with it now.</div>
+        <button onClick={onDone} className="rounded-2xl bg-gradient-to-r from-[#61279b] to-[#a57fd0] py-3.5 font-semibold text-[#ffffff]">Go to sign in</button>
       </div>
     );
   }
@@ -73,22 +136,13 @@ function SetupForm({ onDone, onBack }: { onDone: () => void; onBack: () => void 
         });
       }}
     >
-      <p className="text-sm text-slate-600">Set the owner password. You need the setup code you saved as a GitHub secret.</p>
-      <Alert>{act.error}</Alert>
-      <Field label="Setup code">
-        <Input type="password" autoComplete="off" value={f.setup_code} onChange={set('setup_code')} required />
-      </Field>
-      <Field label="Owner email">
-        <Input type="email" autoComplete="username" value={f.email} onChange={set('email')} required />
-      </Field>
-      <Field label="New password" hint="At least 10 characters">
-        <Input type="password" autoComplete="new-password" value={f.password} onChange={set('password')} required />
-      </Field>
-      <Field label="Repeat password">
-        <Input type="password" autoComplete="new-password" value={f.confirm} onChange={set('confirm')} required />
-      </Field>
-      <Button type="submit" disabled={act.busy} className="w-full py-2.5">Save password</Button>
-      <button type="button" onClick={onBack} className="text-center text-xs text-slate-500 hover:text-violet-700">Back to sign in</button>
+      <Err>{act.error}</Err>
+      <DarkInput icon={<KeyRound size={18} />} label="Setup code (from your GitHub secret)" type="password" autoComplete="off" value={f.setup_code} onChange={set('setup_code')} required />
+      <DarkInput icon={<Mail size={18} />} label="Owner email" type="email" autoComplete="username" value={f.email} onChange={set('email')} required />
+      <DarkInput icon={<Lock size={18} />} label="New password (10+ characters)" type="password" autoComplete="new-password" value={f.password} onChange={set('password')} required />
+      <DarkInput icon={<Lock size={18} />} label="Repeat password" type="password" autoComplete="new-password" value={f.confirm} onChange={set('confirm')} required />
+      <Submit busy={act.busy}>Save password</Submit>
+      <button type="button" onClick={onBack} className="text-center text-xs text-[#ffffff80] transition hover:text-[#c8afdf]">Back to sign in</button>
     </form>
   );
 }
