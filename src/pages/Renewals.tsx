@@ -1,4 +1,5 @@
 import { IconRenewals } from '../icons.tsx';
+import { CustomerPicker } from '../CustomerPicker.tsx';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, fillTemplate, fmtDate, money, toMinor, waLink } from '../api.ts';
@@ -182,12 +183,7 @@ export function OpeningSubscriptionModal({ open, onClose, onDone, customerId }: 
       <div className="grid grid-cols-2 gap-3">
         {!customerId && (
           <Field label="Customer" className="col-span-2">
-            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={f.customer_id ?? ''} onChange={(e) => setF({ ...f, customer_id: e.target.value })}>
-              <option value="">Choose…</option>
-              {(customers.data ?? []).map((c) => (
-                <option key={c.id} value={c.id}>{c.code} {c.name}</option>
-              ))}
-            </select>
+            <CustomerPicker customers={customers.data} value={f.customer_id ?? ''} onChange={(id) => setF({ ...f, customer_id: id })} />
           </Field>
         )}
         <Field label="Product" className="col-span-2">

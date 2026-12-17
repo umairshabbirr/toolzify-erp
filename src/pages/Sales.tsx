@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, statusTone, Table, Textarea, useAction, useApi } from '../ui.tsx';
 import { NewCustomerModal } from './Customers.tsx';
+import { CustomerPicker } from '../CustomerPicker.tsx';
 
 export function SalesList() {
   const [status, setStatus] = useState('');
@@ -73,7 +74,6 @@ export function NewSale() {
   const me = useApi<any>('/me');
   const renewId = params.get('renew');
   const [customerId, setCustomerId] = useState(params.get('customer') ?? '');
-  const [search, setSearch] = useState('');
   const [date, setDate] = useState('');
   const [items, setItems] = useState<Item[]>([
     { ...blankItem(), product_id: params.get('product') ?? '', unit_price: params.get('price') ? String(Number(params.get('price')) / 100) : '' },
@@ -100,11 +100,6 @@ export function NewSale() {
   const disc = discount ? toMinor(discount) || 0 : 0;
   const total = subtotal - disc;
   const payAccount = moneyAccounts.find((x) => String(x.id) === pay.account_id);
-  const filteredCustomers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = customers.data ?? [];
-    return q ? list.filter((c) => `${c.code} ${c.name} ${c.phone ?? ''}`.toLowerCase().includes(q)) : list;
-  }, [customers.data, search]);
 
   const setItem = (i: number, patch: Partial<Item>) => setItems(items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
 
@@ -155,22 +150,7 @@ export function NewSale() {
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card title="Customer">
-            <div className="grid gap-3 md:grid-cols-2">
-              <Field label="Search">
-                <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, SH number or phone" />
-              </Field>
-              <Field label="Customer">
-                <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-                  <option value="">Choose…</option>
-                  {filteredCustomers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code} {c.name}
-                      {c.balance > 0 ? ` (owes ${money(c.balance)})` : ''}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            </div>
+            <CustomerPicker customers={customers.data} value={customerId} onChange={setCustomerId} />
             <Button kind="ghost" className="mt-2" onClick={() => setNewCustomer(true)}>
               + New customer
             </Button>

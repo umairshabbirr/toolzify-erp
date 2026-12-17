@@ -176,3 +176,13 @@ h1, h2 { font-family: var(--font-display); letter-spacing: -0.02em; }
 .dialog-divider { height: 1px; background: linear-gradient(90deg, transparent, rgb(97 39 155 / 0.12), transparent); }
 .dark .dialog-divider { background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.08), transparent); }
 @media (prefers-reduced-motion: reduce) { .dialog-backdrop, .dialog { animation: none !important; } }
+
+/* Search-as-you-type result list (customer picker) */
+.picker-panel {
+  background: rgb(255 255 255 / 0.9);
+  backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgb(255 255 255 / 0.8);
+  box-shadow: 0 0 0 1px rgb(97 39 155 / 0.08), 0 18px 50px -16px rgb(39 20 74 / 0.35);
+  animation: dialog-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.dark .picker-panel { background: rgb(34 22 64 / 0.94); border-color: rgb(255 255 255 / 0.09); box-shadow: 0 20px 50px -16px rgb(0 0 0 / 0.7); }
