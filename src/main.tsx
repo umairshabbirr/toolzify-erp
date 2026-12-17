@@ -102,6 +102,10 @@ function Shell() {
   const loc = useLocation();
   const nav = useNavigate();
   const isReceipt = loc.pathname.startsWith('/receipt/');
+  const [testMode, setTestMode] = useState<{ data: { active: boolean } | null }>({ data: null });
+  useEffect(() => {
+    if (me.data) api<{ active: boolean }>('/test-mode').then((data) => setTestMode({ data })).catch(() => {});
+  }, [me.data, loc.pathname]);
   useEffect(() => {
     // Receipts are always light, so the saved picture looks the same for every customer.
     if (isReceipt) document.documentElement.classList.remove('dark');
@@ -188,6 +192,11 @@ function Shell() {
               />
             </form>
             <div className="flex-1 lg:hidden" />
+            {testMode.data?.active && (
+              <NavLink to="/setup#test-mode" title="Entries dated before go-live are test data" className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-700 sm:flex">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" /> Test mode
+              </NavLink>
+            )}
             <button onClick={() => nav('/sales/new')} className="brand-gradient hidden shrink-0 whitespace-nowrap items-center gap-1.5 rounded-2xl px-3.5 py-2 text-sm font-semibold text-[#fff] shadow-lg shadow-violet-700/25 transition hover:-translate-y-0.5 sm:inline-flex">
               <IconPlus size={16} weight="bold" /> New sale
             </button>

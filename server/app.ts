@@ -8,6 +8,7 @@ import * as sales from './services/sales.ts';
 import * as money from './services/money.ts';
 import * as reports from './services/reports.ts';
 import * as inventory from './services/inventory.ts';
+import * as testmode from './services/testmode.ts';
 
 type Vars = { ctx: Ctx; role: string };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
@@ -99,6 +100,9 @@ app.post('/month-lock', async (c) => {
   if (c.get('role') !== 'owner') throw new AppError(403, 'Only the owner can close or reopen months');
   return c.json(await reports.setLock(c.get('ctx'), await body(c)));
 });
+app.get('/test-mode', async (c) => c.json(await testmode.testModeStatus(c.get('ctx'))));
+app.put('/test-mode', async (c) => c.json(await testmode.setTestMode(c.get('ctx'), await body(c))));
+app.post('/test-mode/reset', async (c) => c.json(await testmode.resetTestData(c.get('ctx'), await body(c))));
 const period = (c: any) => ({ from: c.req.query('from'), to: c.req.query('to') });
 app.get('/reports/profit', async (c) => c.json(await reports.profitReport(c.get('ctx'), period(c))));
 app.get('/reports/accounts', async (c) => c.json(await reports.accountFlows(c.get('ctx'), period(c))));

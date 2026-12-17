@@ -171,7 +171,10 @@ export async function nextNumber(ctx: Ctx, name: string): Promise<{ value: numbe
 
 export async function assertOperatingDate(ctx: Ctx, d: string) {
   const goLive = await getSetting(ctx, 'go_live_date');
-  if (goLive && d < goLive) throw bad(`Dates before ${goLive} are history and can't be recorded here`);
+  // Test mode (only until go-live): practice entries may use earlier dates. They are wiped by resetTestData.
+  if (goLive && d < goLive && !(ctx.today < goLive && (await getSetting(ctx, 'test_mode')) === '1')) {
+    throw bad(`Dates before ${goLive} are history and can't be recorded here`);
+  }
   if (d > addDuration(ctx.today, 1, 'day')) throw bad('Date is in the future');
 }
 

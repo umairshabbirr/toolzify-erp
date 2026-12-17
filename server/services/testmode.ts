@@ -1,0 +1,80 @@
+// Test mode: practice entries before go-live, and a one-step wipe of them.
+// Kept: customers, products, money accounts, funds, inventory accounts, settings, users, the activity log,
+// opening balances/receivables/subscriptions (dated on or after go-live, or carried-in subscriptions).
+import { AppError, all, audit, bad, one, stmt, type Ctx, type Stmt } from '../db.ts';
+import { getSetting } from './ledger.ts';
+
+export async function testModeStatus(ctx: Ctx) {
+  const goLive = await getSetting(ctx, 'go_live_date');
+  const on = (await getSetting(ctx, 'test_mode')) === '1';
+  const active = on && !!goLive && ctx.today < goLive;
+  const n = async (sql: string) => (await one<{ n: number }>(ctx.db, sql, goLive))!.n;
+  const counts = goLive
+    ? {
+        sales: await n('SELECT COUNT(*) AS n FROM sales WHERE date < ?'),
+        payments: await n('SELECT COUNT(*) AS n FROM payments WHERE date < ?'),
+        entries: await n("SELECT COUNT(*) AS n FROM journal_entries WHERE date < ? AND type NOT IN ('sale','payment','opening')"),
+        fund_moves: await n('SELECT COUNT(*) AS n FROM fund_allocations WHERE date < ?'),
+      }
+    : { sales: 0, payments: 0, entries: 0, fund_moves: 0 };
+  return { on, active, go_live_date: goLive, today: ctx.today, counts };
+}
+
+export async function setTestMode(ctx: Ctx, body: any) {
+  if (ctx.role && ctx.role !== 'owner') throw new AppError(403, 'Only the owner can change test mode');
+  const on = !!body?.on;
+  const goLive = await getSetting(ctx, 'go_live_date');
+  if (on && goLive && ctx.today >= goLive) throw bad('Test mode is only available before go-live');
+  await ctx.db.batch([
+    stmt(ctx.db, "INSERT INTO settings(key, value) VALUES ('test_mode', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", on ? '1' : '0'),
+    audit(ctx, 'update', 'setting', null, null, { test_mode: on }),
+  ]);
+  return testModeStatus(ctx);
+}
+
+const CONFIRM = 'DELETE TEST DATA';
+
+/** Wipe every transaction dated before go-live (and anything that only exists because of it). Owner only. */
+export async function resetTestData(ctx: Ctx, body: any) {
+  if (ctx.role && ctx.role !== 'owner') throw new AppError(403, 'Only the owner can delete test data');
+  if (String(body?.confirm ?? '').trim().toUpperCase() !== CONFIRM) throw bad(`Type ${CONFIRM} to confirm`);
+  const goLive = await getSetting(ctx, 'go_live_date');
+  if (!goLive) throw bad('Set the go-live date first');
+  const before = await testModeStatus(ctx);
+
+  const ids = async (sql: string, ...a: unknown[]) => (await all<{ id: number }>(ctx.db, sql, ...a)).map((r) => r.id);
+  const saleIds = await ids('SELECT id FROM sales WHERE date < ?', goLive);
+  const inList = (xs: number[]) => (xs.length ? xs.join(',') : 'NULL'); // integers from our own DB
+  const subIds = await ids(`SELECT id FROM subscriptions WHERE sale_id IN (${inList(saleIds)})`);
+  const payIds = await ids(`SELECT id FROM payments WHERE date < ? OR sale_id IN (${inList(saleIds)})`, goLive);
+  const itemIds = await ids(`SELECT id FROM sale_items WHERE sale_id IN (${inList(saleIds)})`);
+  let entryIds = await ids(
+    `SELECT id FROM journal_entries WHERE (date < ? AND type <> 'opening') OR (ref_type = 'sale' AND ref_id IN (${inList(saleIds)})) OR (ref_type = 'payment' AND ref_id IN (${inList(payIds)}))`,
+    goLive,
+  );
+  // Voids of wiped entries go too, whatever their date.
+  entryIds = [...new Set([...entryIds, ...(await ids(`SELECT id FROM journal_entries WHERE reversal_of IN (${inList(entryIds)})`))])];
+
+  const s: Stmt[] = [
+    stmt(ctx.db, `DELETE FROM account_assignments WHERE subscription_id IN (${inList(subIds)}) OR sale_item_id IN (${inList(itemIds)})`),
+    // Carried-in subscriptions that were "renewed" by a test sale become open again.
+    stmt(ctx.db, `UPDATE subscriptions SET final_status = NULL, renewed_to_id = NULL WHERE renewed_to_id IN (${inList(subIds)})`),
+    stmt(ctx.db, `DELETE FROM subscriptions WHERE id IN (${inList(subIds)})`),
+    stmt(ctx.db, `UPDATE sales SET journal_entry_id = NULL WHERE id IN (${inList(saleIds)})`),
+    stmt(ctx.db, `DELETE FROM payments WHERE id IN (${inList(payIds)})`),
+    stmt(ctx.db, `DELETE FROM sale_items WHERE id IN (${inList(itemIds)})`),
+    stmt(ctx.db, `DELETE FROM sales WHERE id IN (${inList(saleIds)})`),
+    stmt(ctx.db, `UPDATE journal_entries SET voided_by = NULL WHERE voided_by IN (${inList(entryIds)})`),
+    stmt(ctx.db, `DELETE FROM journal_lines WHERE entry_id IN (${inList(entryIds)})`),
+    stmt(ctx.db, `UPDATE journal_entries SET reversal_of = NULL WHERE id IN (${inList(entryIds)})`),
+    stmt(ctx.db, `DELETE FROM journal_entries WHERE id IN (${inList(entryIds)})`),
+    stmt(ctx.db, 'DELETE FROM fund_allocations WHERE date < ?', goLive),
+    stmt(ctx.db, 'DELETE FROM fx_rates WHERE date < ?', goLive),
+    // Start numbering again after whatever real (go-live) records remain.
+    stmt(ctx.db, "UPDATE sequences SET next_value = COALESCE((SELECT MAX(CAST(SUBSTR(number, 8) AS INTEGER)) FROM sales), 0) + 1 WHERE name = 'sale'"),
+    stmt(ctx.db, "UPDATE sequences SET next_value = COALESCE((SELECT MAX(CAST(SUBSTR(number, 8) AS INTEGER)) FROM payments), 0) + 1 WHERE name = 'payment'"),
+    audit(ctx, 'reset_test_data', 'system', null, before.counts, { before: goLive, sales: saleIds.length, payments: payIds.length, entries: entryIds.length }),
+  ];
+  await ctx.db.batch(s);
+  return testModeStatus(ctx);
+}

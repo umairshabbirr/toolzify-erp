@@ -15,6 +15,7 @@ export default function Setup() {
   return (
     <Page title="Setup" icon={<IconSetup />} accent="violet">
       <Alert>{accounts.error}</Alert>
+      <TestMode />
       <OpeningBalances accounts={accounts.data ?? []} onDone={accounts.reload} />
 
       <div className="mb-2 mt-6 flex items-center justify-between">
@@ -398,5 +399,70 @@ function MonthLock() {
         </div>
       )}
     </Card>
+  );
+}
+
+/** Before go-live: allow practice entries with earlier dates, and wipe them in one step. */
+function TestMode() {
+  const st = useApi<any>('/test-mode');
+  const act = useAction();
+  const [confirming, setConfirming] = useState(false);
+  const [typed, setTyped] = useState('');
+  const d = st.data;
+  if (!d || !d.go_live_date || d.today >= d.go_live_date) return null;
+  const total = d.counts.sales + d.counts.payments + d.counts.entries + d.counts.fund_moves;
+  return (
+    <section id="test-mode" className={`mb-6 rounded-3xl border p-5 ${d.on ? 'border-amber-300/70 bg-amber-500/[0.07]' : 'glass'}`}>
+      <Alert>{act.error || st.error}</Alert>
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[15px] font-semibold text-slate-900">Test mode</h2>
+            {d.on && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">On</span>}
+          </div>
+          <p className="mt-1 text-sm text-slate-600">
+            {d.on
+              ? <>You can enter practice sales, payments and expenses dated before {fmtDate(d.go_live_date)}. They are test data. Turns off by itself on go-live.</>
+              : <>Dates before {fmtDate(d.go_live_date)} are blocked.</>}
+          </p>
+          {total > 0 && (
+            <p className="mt-2 text-xs text-slate-500">
+              Test data now: {d.counts.sales} sales · {d.counts.payments} payments · {d.counts.entries} other entries · {d.counts.fund_moves} fund moves
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => { await api('/test-mode', { method: 'PUT', body: { on: !d.on } }); st.reload(); })}>
+            {d.on ? 'Turn off' : 'Turn on'}
+          </Button>
+          <Button kind="danger" disabled={act.busy || total === 0} onClick={() => { setTyped(''); setConfirming(true); }}>Delete test data</Button>
+        </div>
+      </div>
+      {confirming && (
+        <Modal
+          open
+          size="sm"
+          title="Delete all test data?"
+          description={`Removes every sale, payment, expense, transfer and fund move dated before ${fmtDate(d.go_live_date)}. Customers, products, accounts, inventory and opening balances stay. This can't be undone.`}
+          onClose={() => setConfirming(false)}
+          footer={
+            <>
+              <Button kind="secondary" onClick={() => setConfirming(false)}>Cancel</Button>
+              <Button
+                kind="danger"
+                disabled={act.busy || typed.trim().toUpperCase() !== 'DELETE TEST DATA'}
+                onClick={() => act.run(async () => { await api('/test-mode/reset', { body: { confirm: typed } }); setConfirming(false); st.reload(); })}
+              >
+                {act.busy ? 'Deleting…' : 'Delete test data'}
+              </Button>
+            </>
+          }
+        >
+          <Field label="Type DELETE TEST DATA to confirm">
+            <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus autoComplete="off" />
+          </Field>
+        </Modal>
+      )}
+    </section>
   );
 }
