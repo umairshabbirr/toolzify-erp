@@ -1,0 +1,285 @@
+import { useState } from 'react';
+import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
+import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Table, Textarea, useAction, useApi } from '../ui.tsx';
+
+const KIND_LABEL: Record<string, string> = { money: 'Money accounts', expense: 'Expense categories', income: 'Income categories' };
+
+export default function Setup() {
+  const [showArchived, setShowArchived] = useState(false);
+  const accounts = useApi<any[]>(`/accounts${showArchived ? '?archived=1' : ''}`);
+  const [add, setAdd] = useState<{ book: string; kind: string } | null>(null);
+  const [edit, setEdit] = useState<any>(null);
+  const editable = (accounts.data ?? []).filter((a) => !a.system_key);
+
+  return (
+    <Page title="Setup">
+      <Alert>{accounts.error}</Alert>
+      <OpeningBalances accounts={accounts.data ?? []} onDone={accounts.reload} />
+
+      <div className="mb-2 mt-6 flex items-center justify-between">
+        <h2 className="text-base font-semibold text-slate-800">Accounts and categories</h2>
+        <label className="flex items-center gap-2 text-sm text-slate-600">
+          <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived
+        </label>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {(['business', 'personal'] as const).map((book) => (
+          <div key={book} className="space-y-4">
+            {(['money', 'expense', 'income'] as const).map((kind) => {
+              const rows = editable.filter((a) => a.book === book && a.kind === kind);
+              return (
+                <Card
+                  key={kind}
+                  title={`${book === 'business' ? 'Business' : 'Personal'} · ${KIND_LABEL[kind]}`}
+                  actions={<Button kind="ghost" onClick={() => setAdd({ book, kind })}>+ Add</Button>}
+                >
+                  {rows.length === 0 ? (
+                    <p className="text-sm text-slate-500">None yet.</p>
+                  ) : (
+                    <ul className="divide-y divide-slate-100 text-sm">
+                      {rows.map((a) => (
+                        <li key={a.id} className={`flex items-center justify-between gap-2 py-2 ${a.archived_at ? 'text-slate-400' : ''}`}>
+                          <span>
+                            {a.name}
+                            {kind === 'money' && <span className="ml-1 text-xs text-slate-500">{a.subtype} · {a.currency}</span>}
+                            {a.archived_at && <Badge>archived</Badge>}
+                          </span>
+                          <span className="flex items-center gap-2">
+                            {kind === 'money' && <span className="text-xs">{money(a.balance, a.currency)}</span>}
+                            <Button kind="ghost" onClick={() => setEdit(a)}>Edit</Button>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-6 grid gap-4 md:grid-cols-2">
+        <Funds />
+        <Settings />
+      </div>
+
+      {add && <AddAccount {...add} onClose={() => setAdd(null)} onDone={() => { setAdd(null); accounts.reload(); }} />}
+      {edit && <EditAccount account={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); accounts.reload(); }} />}
+    </Page>
+  );
+}
+
+function AddAccount({ book, kind, onClose, onDone }: { book: string; kind: string; onClose: () => void; onDone: () => void }) {
+  const act = useAction();
+  const [f, setF] = useState({ name: '', subtype: 'wallet', currency: 'PKR', notes: '' });
+  const set = (k: string) => (e: any) => setF((x) => ({ ...x, [k]: e.target.value }));
+  return (
+    <Modal open title={`Add ${book} ${kind === 'money' ? 'money account' : `${kind} category`}`} onClose={onClose}>
+      <Alert>{act.error}</Alert>
+      <div className="grid gap-3">
+        <Field label="Name">
+          <Input value={f.name} onChange={set('name')} placeholder={kind === 'money' ? 'e.g. Easypaisa (business)' : 'e.g. Rent'} />
+        </Field>
+        {kind === 'money' && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Type">
+              <Select value={f.subtype} onChange={set('subtype')}>
+                <option value="wallet">Mobile wallet</option>
+                <option value="bank">Bank</option>
+                <option value="cash">Cash</option>
+                <option value="exchange">Crypto / exchange</option>
+                <option value="other">Other</option>
+              </Select>
+            </Field>
+            <Field label="Currency">
+              <Select value={f.currency} onChange={set('currency')}>
+                <option value="PKR">PKR</option>
+                <option value="USD">USD / USDT</option>
+              </Select>
+            </Field>
+          </div>
+        )}
+        <Field label="Notes (optional)" hint="Don't store passwords or PINs here.">
+          <Textarea value={f.notes} onChange={set('notes')} />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Button kind="secondary" onClick={onClose}>Cancel</Button>
+          <Button disabled={act.busy || !f.name.trim()} onClick={() => act.run(async () => { await api('/accounts', { body: { ...f, book, kind } }); onDone(); })}>
+            Add
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function EditAccount({ account, onClose, onDone }: { account: any; onClose: () => void; onDone: () => void }) {
+  const act = useAction();
+  const [name, setName] = useState(account.name);
+  const [notes, setNotes] = useState(account.notes ?? '');
+  const save = (extra: Record<string, unknown> = {}) =>
+    act.run(async () => {
+      await api(`/accounts/${account.id}`, { method: 'PUT', body: { name, notes, ...extra } });
+      onDone();
+    });
+  return (
+    <Modal open title={`Edit ${account.name}`} onClose={onClose}>
+      <Alert>{act.error}</Alert>
+      <div className="grid gap-3">
+        <Field label="Name">
+          <Input value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="Notes">
+          <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </Field>
+        <div className="flex justify-between gap-2">
+          <Button kind={account.archived_at ? 'secondary' : 'danger'} disabled={act.busy} onClick={() => save({ archived: !account.archived_at })}>
+            {account.archived_at ? 'Restore' : 'Archive'}
+          </Button>
+          <div className="flex gap-2">
+            <Button kind="secondary" onClick={onClose}>Cancel</Button>
+            <Button disabled={act.busy} onClick={() => save()}>Save</Button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function OpeningBalances({ accounts, onDone }: { accounts: any[]; onDone: () => void }) {
+  const settings = useApi<Record<string, string>>('/settings');
+  const entries = useApi<any[]>('/entries?limit=500');
+  const act = useAction();
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [rate, setRate] = useState('');
+  const [ok, setOk] = useState('');
+  const moneyAccs = accounts.filter((a) => a.kind === 'money' && !a.archived_at);
+  const posted = (entries.data ?? []).filter((e) => e.type === 'opening' && !e.voided_by);
+  const hasUsd = moneyAccs.some((a) => a.currency === 'USD' && vals[a.id]);
+
+  const submit = () =>
+    act.run(async () => {
+      setOk('');
+      const balances = moneyAccs
+        .filter((a) => vals[a.id]?.trim())
+        .map((a) => {
+          const amount = toMinor(vals[a.id]);
+          if (isNaN(amount)) throw new Error(`Check the amount for ${a.name}`);
+          return { account_id: a.id, amount, fx_rate: a.currency === 'USD' ? toRate(rate) : undefined };
+        });
+      await api('/opening-balances', { body: { balances } });
+      setVals({});
+      setOk('Opening balances saved.');
+      entries.reload();
+      onDone();
+    });
+
+  return (
+    <Card title={`Opening balances on ${fmtDate(settings.data?.go_live_date)}`}>
+      <Alert tone="good">{ok}</Alert>
+      <Alert>{act.error || entries.error}</Alert>
+      <p className="mb-3 text-sm text-slate-600">
+        Enter what each account actually holds at the start of {fmtDate(settings.data?.go_live_date)}. Add your accounts below first. Customers who still owe you and running subscriptions are added from each customer's page.
+      </p>
+      {posted.length > 0 && (
+        <Alert tone="info">
+          {posted.length} opening balance entr{posted.length === 1 ? 'y is' : 'ies are'} already saved (see Money → Recent entries). To correct one, void it there and enter it again. Only fill accounts you haven't entered yet.
+        </Alert>
+      )}
+      {moneyAccs.length === 0 ? (
+        <p className="text-sm text-slate-500">No money accounts yet.</p>
+      ) : (
+        <>
+          <Table head={['Account', 'Book', 'Balance on go-live']}>
+            {moneyAccs.map((a) => (
+              <tr key={a.id}>
+                <td className="px-2 py-2">{a.name} <span className="text-xs text-slate-500">{a.currency}</span></td>
+                <td className="px-2 py-2 text-slate-500">{a.book}</td>
+                <td className="px-2 py-2">
+                  <Input inputMode="decimal" className="max-w-40" value={vals[a.id] ?? ''} onChange={(e) => setVals((v) => ({ ...v, [a.id]: e.target.value }))} placeholder="0" />
+                </td>
+              </tr>
+            ))}
+          </Table>
+          {hasUsd && (
+            <Field label="USD rate for opening (PKR per 1 USD)" className="mt-3 max-w-xs">
+              <Input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
+            </Field>
+          )}
+          <div className="mt-3 flex justify-end">
+            <Button disabled={act.busy || !Object.values(vals).some((v) => v.trim())} onClick={submit}>Save opening balances</Button>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function Funds() {
+  const funds = useApi<any[]>('/funds');
+  const total = (funds.data ?? []).reduce((t, f) => t + f.percent_bp, 0);
+  return (
+    <Card title="Personal funds">
+      <Alert>{funds.error}</Alert>
+      <ul className="divide-y divide-slate-100 text-sm">
+        {(funds.data ?? []).map((f) => (
+          <li key={f.id} className="flex justify-between py-2">
+            <span>{f.name}</span>
+            <span>{(f.percent_bp / 100).toFixed(0)}%</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">
+        Total {(total / 100).toFixed(0)}%. You can tag personal expenses with a fund now. Editing funds and allocating money to them arrive in Release 2 (mid-January).
+      </p>
+    </Card>
+  );
+}
+
+function Settings() {
+  const s = useApi<Record<string, string>>('/settings');
+  const act = useAction();
+  const [f, setF] = useState<Record<string, string> | null>(null);
+  const [ok, setOk] = useState('');
+  const v = f ?? s.data ?? {};
+  const set = (k: string) => (e: any) => setF({ ...v, [k]: e.target.value });
+  return (
+    <Card title="Business settings">
+      <Alert>{act.error || s.error}</Alert>
+      <Alert tone="good">{ok}</Alert>
+      <div className="grid gap-3">
+        <Field label="Business name">
+          <Input value={v.business_name ?? ''} onChange={set('business_name')} />
+        </Field>
+        <Field label="WhatsApp number on receipts" hint="Digits with country code, e.g. 923994156445">
+          <Input value={v.whatsapp_number ?? ''} onChange={set('whatsapp_number')} />
+        </Field>
+        <Field label="Receipt footer (optional)">
+          <Textarea value={v.receipt_footer ?? ''} onChange={set('receipt_footer')} />
+        </Field>
+        <Field label="Reminder days before expiry" hint="Comma separated, e.g. 7,3,1">
+          <Input value={v.reminder_days ?? ''} onChange={set('reminder_days')} />
+        </Field>
+        <Field label="Reminder message" hint="You can use {name} {product} {expiry} {price} {days}">
+          <Textarea rows={4} value={v.reminder_template ?? ''} onChange={set('reminder_template')} />
+        </Field>
+        <div className="flex justify-end">
+          <Button
+            disabled={act.busy || !f}
+            onClick={() =>
+              act.run(async () => {
+                const { business_name, whatsapp_number, receipt_footer, reminder_days, reminder_template } = v;
+                s.setData(await api('/settings', { method: 'PUT', body: { business_name, whatsapp_number, receipt_footer, reminder_days, reminder_template } }));
+                setF(null);
+                setOk('Settings saved.');
+              })
+            }
+          >
+            Save settings
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}

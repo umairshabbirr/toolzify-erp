@@ -1,0 +1,15 @@
+name = "toolzify-erp"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "./dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "toolzify-erp"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Non-secret settings. ACCESS_TEAM_DOMAIN and ACCESS_AUD come from your Cloudflare Access app.
+[vars]
+ADMIN_EMAIL = "toolzifypk@gmail.com"
+ACCESS_TEAM_DOMAIN = ""
+ACCESS_AUD = ""

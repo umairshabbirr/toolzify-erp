@@ -1,0 +1,487 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
+import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, statusTone, Table, Textarea, useAction, useApi } from '../ui.tsx';
+import { NewCustomerModal } from './Customers.tsx';
+
+export function SalesList() {
+  const [status, setStatus] = useState('');
+  const { data, error } = useApi<any[]>(`/sales${status ? `?status=${encodeURIComponent(status)}` : ''}`, [status]);
+  return (
+    <Page
+      title="Sales"
+      actions={
+        <Link to="/sales/new" className="rounded-lg bg-violet-700 px-3 py-2 text-sm font-medium text-white hover:bg-violet-800">
+          New sale
+        </Link>
+      }
+    >
+      <Alert>{error}</Alert>
+      <div className="mb-3 flex flex-wrap gap-2">
+        {['', 'unpaid', 'partly paid', 'paid', 'void'].map((s) => (
+          <button key={s} onClick={() => setStatus(s)} className={`rounded-full px-3 py-1 text-xs ${status === s ? 'bg-violet-700 text-white' : 'border border-slate-300 bg-white'}`}>
+            {s || 'All'}
+          </button>
+        ))}
+      </div>
+      <Card>
+        <Table head={['Date', 'Sale', 'Customer', 'Items', 'Total', 'Owed', 'Status']} empty="No sales yet.">
+          {(data ?? []).map((s) => (
+            <tr key={s.id} className="hover:bg-slate-50">
+              <td className="whitespace-nowrap px-2 py-2">{fmtDate(s.date)}</td>
+              <td className="px-2 py-2">
+                <Link className="text-violet-700 hover:underline" to={`/sales/${s.id}`}>
+                  {s.number}
+                </Link>
+                {s.is_opening ? <Badge>opening</Badge> : null}
+              </td>
+              <td className="px-2 py-2">
+                {s.customer_code} {s.customer_name}
+              </td>
+              <td className="max-w-xs truncate px-2 py-2 text-slate-600">{s.items}</td>
+              <td className="px-2 py-2 text-right">{money(s.total)}</td>
+              <td className="px-2 py-2 text-right">{s.outstanding > 0 ? money(s.outstanding) : '—'}</td>
+              <td className="px-2 py-2">
+                <Badge tone={statusTone[s.payment_status]}>{s.payment_status}</Badge>
+              </td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+    </Page>
+  );
+}
+
+interface Item {
+  product_id: string;
+  unit_price: string;
+  qty: string;
+  description: string;
+  start_date: string;
+  expiry_date: string;
+  account_note: string;
+}
+const blankItem = (): Item => ({ product_id: '', unit_price: '', qty: '1', description: '', start_date: '', expiry_date: '', account_note: '' });
+
+export function NewSale() {
+  const [params] = useSearchParams();
+  const nav = useNavigate();
+  const customers = useApi<any[]>('/customers');
+  const products = useApi<any[]>('/products');
+  const accounts = useApi<any[]>('/accounts');
+  const me = useApi<any>('/me');
+  const renewId = params.get('renew');
+  const [customerId, setCustomerId] = useState(params.get('customer') ?? '');
+  const [search, setSearch] = useState('');
+  const [date, setDate] = useState('');
+  const [items, setItems] = useState<Item[]>([
+    { ...blankItem(), product_id: params.get('product') ?? '', unit_price: params.get('price') ? String(Number(params.get('price')) / 100) : '' },
+  ]);
+  const [discount, setDiscount] = useState('');
+  const [notes, setNotes] = useState('');
+  const [pay, setPay] = useState({ on: true, account_id: '', amount: '', fx_rate: '', method_note: '' });
+  const [newCustomer, setNewCustomer] = useState(false);
+  const a = useAction();
+
+  useEffect(() => {
+    if (me.data && !date) setDate(me.data.today);
+  }, [me.data, date]);
+  const moneyAccounts = (accounts.data ?? []).filter((x) => x.kind === 'money' && x.book === 'business');
+  useEffect(() => {
+    if (!pay.account_id && moneyAccounts.length) {
+      const ep = moneyAccounts.find((x) => /easypaisa/i.test(x.name)) ?? moneyAccounts[0];
+      setPay((p) => ({ ...p, account_id: String(ep.id) }));
+    }
+  }, [moneyAccounts.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const productById = (id: string) => (products.data ?? []).find((p) => String(p.id) === id);
+  const subtotal = items.reduce((t, it) => t + (toMinor(it.unit_price) || 0) * (Number(it.qty) || 0), 0);
+  const disc = discount ? toMinor(discount) || 0 : 0;
+  const total = subtotal - disc;
+  const payAccount = moneyAccounts.find((x) => String(x.id) === pay.account_id);
+  const filteredCustomers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = customers.data ?? [];
+    return q ? list.filter((c) => `${c.code} ${c.name} ${c.phone ?? ''}`.toLowerCase().includes(q)) : list;
+  }, [customers.data, search]);
+
+  const setItem = (i: number, patch: Partial<Item>) => setItems(items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
+
+  const submit = () =>
+    a.run(async () => {
+      if (!customerId) throw new Error('Choose a customer');
+      const body: any = {
+        customer_id: Number(customerId),
+        date,
+        discount: disc,
+        notes,
+        renew_from_subscription_id: renewId ? Number(renewId) : undefined,
+        items: items.map((it) => {
+          const price = toMinor(it.unit_price);
+          if (isNaN(price)) throw new Error('Check the prices');
+          return {
+            product_id: it.product_id ? Number(it.product_id) : undefined,
+            description: it.description || undefined,
+            qty: Number(it.qty) || 1,
+            unit_price: price,
+            start_date: it.start_date || undefined,
+            expiry_date: it.expiry_date || undefined,
+            account_note: it.account_note || undefined,
+          };
+        }),
+      };
+      if (pay.on) {
+        const amount = pay.amount ? toMinor(pay.amount) : payAccount?.currency === 'USD' ? NaN : total;
+        if (isNaN(amount)) throw new Error('Enter the amount received');
+        if (amount > 0) {
+          body.payment = {
+            account_id: Number(pay.account_id),
+            amount,
+            fx_rate: payAccount?.currency === 'USD' ? toRate(pay.fx_rate) : undefined,
+            method_note: pay.method_note || undefined,
+            date,
+          };
+        }
+      }
+      const r = await api('/sales', { body });
+      nav(`/sales/${r.id}`);
+    });
+
+  return (
+    <Page title={renewId ? 'Renew subscription' : 'New sale'}>
+      <Alert>{a.error}</Alert>
+      {renewId && <Alert tone="info">This sale renews an existing subscription. The new period starts the day after the old expiry (or today, if it already lapsed).</Alert>}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="space-y-4 lg:col-span-2">
+          <Card title="Customer">
+            <div className="grid gap-3 md:grid-cols-2">
+              <Field label="Search">
+                <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, SH number or phone" />
+              </Field>
+              <Field label="Customer">
+                <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                  <option value="">Choose…</option>
+                  {filteredCustomers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code} {c.name}
+                      {c.balance > 0 ? ` (owes ${money(c.balance)})` : ''}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <Button kind="ghost" className="mt-2" onClick={() => setNewCustomer(true)}>
+              + New customer
+            </Button>
+          </Card>
+          <Card title="Products">
+            <div className="space-y-4">
+              {items.map((it, i) => {
+                const p = productById(it.product_id);
+                return (
+                  <div key={i} className="rounded-lg border border-slate-200 p-3">
+                    <div className="grid gap-3 md:grid-cols-6">
+                      <Field label="Product" className="md:col-span-3">
+                        <Select
+                          value={it.product_id}
+                          onChange={(e) => {
+                            const np = productById(e.target.value);
+                            setItem(i, { product_id: e.target.value, unit_price: np ? String(np.default_price / 100) : it.unit_price });
+                          }}
+                        >
+                          <option value="">Choose… (or type a description)</option>
+                          {(products.data ?? []).map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                      <Field label="Price (Rs)" className="md:col-span-2">
+                        <Input inputMode="decimal" value={it.unit_price} onChange={(e) => setItem(i, { unit_price: e.target.value })} />
+                      </Field>
+                      <Field label="Qty">
+                        <Input inputMode="numeric" value={it.qty} onChange={(e) => setItem(i, { qty: e.target.value })} />
+                      </Field>
+                      {!it.product_id && (
+                        <Field label="Description" className="md:col-span-6">
+                          <Input value={it.description} onChange={(e) => setItem(i, { description: e.target.value })} placeholder="What was sold" />
+                        </Field>
+                      )}
+                      {p?.type === 'subscription' && (
+                        <>
+                          <Field label="Starts" hint="Blank = sale date" className="md:col-span-2">
+                            <Input type="date" value={it.start_date} onChange={(e) => setItem(i, { start_date: e.target.value })} />
+                          </Field>
+                          <Field label="Expires" hint={`Blank = ${p.duration_value} ${p.duration_unit}(s) later`} className="md:col-span-2">
+                            <Input type="date" value={it.expiry_date} onChange={(e) => setItem(i, { expiry_date: e.target.value })} />
+                          </Field>
+                          <Field label="Account / screen" className="md:col-span-2">
+                            <Input value={it.account_note} onChange={(e) => setItem(i, { account_note: e.target.value })} placeholder="e.g. S3" />
+                          </Field>
+                        </>
+                      )}
+                    </div>
+                    {items.length > 1 && (
+                      <Button kind="ghost" className="mt-2 text-rose-700" onClick={() => setItems(items.filter((_, j) => j !== i))}>
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <Button kind="ghost" className="mt-2" onClick={() => setItems([...items, blankItem()])}>
+              + Add product
+            </Button>
+          </Card>
+        </div>
+        <div className="space-y-4">
+          <Card title="Sale">
+            <div className="space-y-3">
+              <Field label="Date">
+                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              </Field>
+              <Field label="Discount (Rs)">
+                <Input inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0" />
+              </Field>
+              <Field label="Notes">
+                <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
+              </Field>
+              <div className="flex justify-between border-t border-slate-100 pt-3 text-sm">
+                <span>Total</span>
+                <span className="text-lg font-semibold">{money(total)}</span>
+              </div>
+            </div>
+          </Card>
+          <Card title="Payment received now">
+            <label className="mb-3 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={pay.on} onChange={(e) => setPay({ ...pay, on: e.target.checked })} /> Customer paid (fully or partly)
+            </label>
+            {pay.on && (
+              <div className="space-y-3">
+                <Field label="Received in">
+                  <Select value={pay.account_id} onChange={(e) => setPay({ ...pay, account_id: e.target.value })}>
+                    {moneyAccounts.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name} ({x.currency})
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label={`Amount (${payAccount?.currency ?? 'PKR'})`} hint={payAccount?.currency === 'USD' ? undefined : 'Blank = full total'}>
+                  <Input inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} placeholder={payAccount?.currency === 'USD' ? '' : String(total / 100)} />
+                </Field>
+                {payAccount?.currency === 'USD' && (
+                  <Field label="Rate (PKR per 1 USD)">
+                    <Input inputMode="decimal" value={pay.fx_rate} onChange={(e) => setPay({ ...pay, fx_rate: e.target.value })} />
+                  </Field>
+                )}
+                <Field label="Reference (optional)">
+                  <Input value={pay.method_note} onChange={(e) => setPay({ ...pay, method_note: e.target.value })} placeholder="Transaction ID" />
+                </Field>
+              </div>
+            )}
+            {!pay.on && <p className="text-xs text-slate-500">The full amount will show as owed until you record a payment.</p>}
+          </Card>
+          <Button className="w-full py-3" disabled={a.busy || !moneyAccounts.length} onClick={submit}>
+            {a.busy ? 'Saving…' : 'Save sale'}
+          </Button>
+          {!moneyAccounts.length && accounts.data && <p className="text-xs text-rose-700">Add a business money account in Setup first.</p>}
+        </div>
+      </div>
+      <NewCustomerModal
+        open={newCustomer}
+        onClose={() => setNewCustomer(false)}
+        onCreated={(c) => {
+          customers.reload();
+          setCustomerId(String(c.id));
+        }}
+      />
+    </Page>
+  );
+}
+
+export function SaleDetail() {
+  const { id } = useParams();
+  const sale = useApi<any>(`/sales/${id}`, [id]);
+  const accounts = useApi<any[]>('/accounts');
+  const [payOpen, setPayOpen] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<{ kind: 'sale' | 'payment'; id: number } | null>(null);
+  const s = sale.data;
+  return (
+    <Page
+      title={s ? `Sale ${s.number}` : 'Sale'}
+      actions={
+        s &&
+        !s.voided_at && (
+          <>
+            {s.outstanding > 0 && <Button onClick={() => setPayOpen(true)}>Record payment</Button>}
+            <Button kind="danger" onClick={() => setVoidTarget({ kind: 'sale', id: s.id })}>
+              Void sale
+            </Button>
+          </>
+        )
+      }
+    >
+      <Alert>{sale.error}</Alert>
+      {s && (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="space-y-4 lg:col-span-2">
+            {s.voided_at && <Alert>Voided: {s.void_reason}</Alert>}
+            <Card title="Items">
+              <Table head={['Item', 'Qty', 'Price', 'Total']}>
+                {s.items.map((it: any) => (
+                  <tr key={it.id}>
+                    <td className="px-2 py-2">{it.description}</td>
+                    <td className="px-2 py-2">{it.qty}</td>
+                    <td className="px-2 py-2 text-right">{money(it.unit_price)}</td>
+                    <td className="px-2 py-2 text-right">{money(it.line_total)}</td>
+                  </tr>
+                ))}
+              </Table>
+              <div className="mt-3 space-y-1 text-right text-sm">
+                {s.discount > 0 && <div>Discount: −{money(s.discount)}</div>}
+                <div className="text-base font-semibold">Total: {money(s.total)}</div>
+              </div>
+            </Card>
+            <Card title="Payments">
+              <Table head={['Receipt', 'Date', 'Account', 'Amount', '']} empty="No payments yet.">
+                {s.payments.map((p: any) => (
+                  <tr key={p.id} className={p.voided_at ? 'text-slate-400 line-through' : ''}>
+                    <td className="px-2 py-2">{p.number}</td>
+                    <td className="px-2 py-2">{fmtDate(p.date)}</td>
+                    <td className="px-2 py-2">{p.account_name}</td>
+                    <td className="px-2 py-2 text-right">
+                      {money(p.amount, p.currency)}
+                      {p.currency === 'USD' && <div className="text-xs">= {money(p.pkr_amount)}</div>}
+                    </td>
+                    <td className="space-x-2 whitespace-nowrap px-2 py-2 text-right">
+                      {!p.voided_at && (
+                        <>
+                          <Link className="text-violet-700 underline" to={`/receipt/${p.id}`} target="_blank">
+                            Receipt
+                          </Link>
+                          <button className="text-rose-700 underline" onClick={() => setVoidTarget({ kind: 'payment', id: p.id })}>
+                            Void
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            </Card>
+            {s.subscriptions.length > 0 && (
+              <Card title="Subscriptions from this sale">
+                <Table head={['Product', 'Starts', 'Expires', 'Account']}>
+                  {s.subscriptions.map((x: any) => (
+                    <tr key={x.id}>
+                      <td className="px-2 py-2">{x.product_name}</td>
+                      <td className="px-2 py-2">{fmtDate(x.start_date)}</td>
+                      <td className="px-2 py-2">{fmtDate(x.expiry_date)}</td>
+                      <td className="px-2 py-2">{x.account_note}</td>
+                    </tr>
+                  ))}
+                </Table>
+              </Card>
+            )}
+          </div>
+          <Card title="Summary">
+            <dl className="space-y-2 text-sm">
+              <div className="flex justify-between"><dt>Customer</dt><dd><Link className="text-violet-700 hover:underline" to={`/customers/${s.customer.id}`}>{s.customer.code} {s.customer.name}</Link></dd></div>
+              <div className="flex justify-between"><dt>Date</dt><dd>{fmtDate(s.date)}</dd></div>
+              <div className="flex justify-between"><dt>Total</dt><dd>{money(s.total)}</dd></div>
+              <div className="flex justify-between"><dt>Paid</dt><dd className="text-emerald-700">{money(s.paid)}</dd></div>
+              <div className="flex justify-between font-semibold"><dt>Still owed</dt><dd className={s.outstanding > 0 ? 'text-rose-700' : ''}>{money(s.outstanding)}</dd></div>
+              {s.notes && <div className="border-t border-slate-100 pt-2 text-slate-600">{s.notes}</div>}
+            </dl>
+          </Card>
+        </div>
+      )}
+      {s && <PaymentModal open={payOpen} onClose={() => setPayOpen(false)} sale={s} accounts={accounts.data ?? []} onDone={sale.reload} />}
+      <VoidModal target={voidTarget} onClose={() => setVoidTarget(null)} onDone={sale.reload} />
+    </Page>
+  );
+}
+
+export function PaymentModal({ open, onClose, sale, accounts, onDone }: { open: boolean; onClose: () => void; sale: any; accounts: any[]; onDone: () => void }) {
+  const moneyAccounts = accounts.filter((x) => x.kind === 'money' && x.book === 'business');
+  const [f, setF] = useState<any>({ account_id: '', amount: '', fx_rate: '', date: '', method_note: '' });
+  const a = useAction();
+  const acc = moneyAccounts.find((x) => String(x.id) === String(f.account_id)) ?? moneyAccounts.find((x) => /easypaisa/i.test(x.name)) ?? moneyAccounts[0];
+  return (
+    <Modal open={open} onClose={onClose} title={`Payment for ${sale.number}`}>
+      <p className="mb-3 text-sm text-slate-600">Still owed: <b>{money(sale.outstanding)}</b></p>
+      <Alert>{a.error}</Alert>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Received in" className="col-span-2">
+          <Select value={acc ? String(acc.id) : ''} onChange={(e) => setF({ ...f, account_id: e.target.value })}>
+            {moneyAccounts.map((x) => (
+              <option key={x.id} value={x.id}>{x.name} ({x.currency})</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label={`Amount (${acc?.currency ?? 'PKR'})`}>
+          <Input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder={acc?.currency === 'USD' ? '' : String(sale.outstanding / 100)} autoFocus />
+        </Field>
+        <Field label="Date" hint="Blank = today"><Input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+        {acc?.currency === 'USD' && (
+          <Field label="Rate (PKR per 1 USD)"><Input inputMode="decimal" value={f.fx_rate} onChange={(e) => setF({ ...f, fx_rate: e.target.value })} /></Field>
+        )}
+        <Field label="Reference (optional)" className="col-span-2"><Input value={f.method_note} onChange={(e) => setF({ ...f, method_note: e.target.value })} /></Field>
+      </div>
+      <div className="mt-4 flex justify-end">
+        <Button
+          disabled={a.busy}
+          onClick={() =>
+            a.run(async () => {
+              const amount = f.amount ? toMinor(f.amount) : acc?.currency === 'USD' ? NaN : sale.outstanding;
+              if (isNaN(amount)) throw new Error('Enter the amount');
+              await api(`/sales/${sale.id}/payments`, {
+                body: { account_id: acc?.id, amount, fx_rate: acc?.currency === 'USD' ? toRate(f.fx_rate) : undefined, date: f.date || undefined, method_note: f.method_note || undefined },
+              });
+              setF({ account_id: '', amount: '', fx_rate: '', date: '', method_note: '' });
+              onClose();
+              onDone();
+            })
+          }
+        >
+          Save payment
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function VoidModal({ target, onClose, onDone }: { target: { kind: 'sale' | 'payment'; id: number } | null; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState('');
+  const a = useAction();
+  return (
+    <Modal open={!!target} onClose={onClose} title={target?.kind === 'sale' ? 'Void this sale' : 'Void this payment'}>
+      <p className="mb-3 text-sm text-slate-600">
+        Nothing is deleted. A reversing entry is recorded and both stay in the history.
+        {target?.kind === 'payment' && ' Use this when the money was refunded or the payment was entered by mistake.'}
+      </p>
+      <Alert>{a.error}</Alert>
+      <Field label="Reason"><Input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></Field>
+      <div className="mt-4 flex justify-end gap-2">
+        <Button kind="secondary" onClick={onClose}>Back</Button>
+        <Button
+          kind="danger"
+          disabled={a.busy}
+          onClick={() =>
+            a.run(async () => {
+              await api(`/${target!.kind === 'sale' ? 'sales' : 'payments'}/${target!.id}/void`, { body: { reason } });
+              setReason('');
+              onClose();
+              onDone();
+            })
+          }
+        >
+          Void
+        </Button>
+      </div>
+    </Modal>
+  );
+}

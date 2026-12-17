@@ -1,0 +1,35 @@
+{
+  "name": "toolzify-erp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "dev:api": "wrangler pages dev dist --d1 DB=toolzify-erp --compatibility-date=2026-12-01",
+    "db:migrate:local": "wrangler d1 migrations apply toolzify-erp --local",
+    "db:migrate:remote": "wrangler d1 migrations apply toolzify-erp --remote",
+    "test": "node --test --experimental-strip-types --no-warnings tests/*.test.ts",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "hono": "^5.0.3",
+    "html-to-image": "^1.11.13",
+    "jose": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.5"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261216.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "wrangler": "^4.175.0"
+  }
+}

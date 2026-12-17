@@ -1,0 +1,419 @@
+// Sales, payments (receipts) and subscriptions.
+// A sale only creates an amount owed. Money arrives only through a payment.
+import { addDuration, all, audit, bad, date, daysBetween, int, notFound, one, stmt, str, type Ctx, type Stmt } from '../db.ts';
+import { assertOperatingDate, buildEntry, buildReversal, getAccount, getSetting, nextNumber, pkrOf, systemAccount } from './ledger.ts';
+
+const year = (d: string) => d.slice(0, 4);
+
+async function saleOutstanding(ctx: Ctx, saleId: number) {
+  const s = await one<any>(ctx.db, 'SELECT * FROM sales WHERE id = ?', saleId);
+  if (!s) throw notFound('Sale');
+  const paid = await one<{ p: number }>(ctx.db, 'SELECT COALESCE(SUM(pkr_amount),0) AS p FROM payments WHERE sale_id = ? AND voided_at IS NULL', saleId);
+  return { sale: s, paid: paid!.p, outstanding: s.voided_at ? 0 : s.total - paid!.p };
+}
+
+interface PaymentInput {
+  account_id: number;
+  amount: number;
+  fx_rate?: number | null;
+  date: string;
+  method_note?: string | null;
+}
+
+async function buildPayment(ctx: Ctx, saleId: number, customerId: number, outstanding: number, p: PaymentInput) {
+  const acc = await getAccount(ctx, p.account_id);
+  if (acc.kind !== 'money' || acc.book !== 'business') throw bad('Customer payments go into a business money account');
+  if (acc.archived_at) throw bad(`${acc.name} is archived`);
+  const amount = int(p.amount, 'Payment amount', { min: 1 });
+  const fx = acc.currency === 'USD' ? int(p.fx_rate, 'Exchange rate', { min: 1 }) : null;
+  const pkr = pkrOf(acc, amount, fx);
+  if (pkr > outstanding) throw bad(`Payment (Rs ${pkr / 100}) is more than what is owed (Rs ${outstanding / 100})`);
+  const d = date(p.date, 'Payment date');
+  await assertOperatingDate(ctx, d);
+  const ar = await systemAccount(ctx, 'ar');
+  const num = await nextNumber(ctx, 'payment');
+  const number = `R-${year(d)}-${String(num.value).padStart(4, '0')}`;
+  const id = await ctx.alloc('payments');
+  const entry = await buildEntry(ctx, {
+    date: d,
+    type: 'payment',
+    memo: `Payment ${number}`,
+    ref_type: 'payment',
+    ref_id: id,
+    lines: [
+      { account_id: acc.id, amount, fx_rate: fx, pkr_amount: acc.currency === 'USD' ? pkr : undefined, customer_id: customerId },
+      { account_id: ar.id, amount: -pkr, customer_id: customerId },
+    ],
+  });
+  const method_note = str(p.method_note, 'Payment note', { max: 200 });
+  const stmts: Stmt[] = [
+    num.stmt,
+    ...entry.stmts,
+    stmt(
+      ctx.db,
+      `INSERT INTO payments (id, number, customer_id, sale_id, account_id, date, amount, fx_rate, pkr_amount, method_note, journal_entry_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, number, customerId, saleId, acc.id, d, amount, fx, pkr, method_note, entry.id,
+    ),
+  ];
+  return { id, number, pkr, stmts };
+}
+
+export async function createSale(ctx: Ctx, body: any) {
+  const customer = await one<any>(ctx.db, 'SELECT * FROM customers WHERE id = ?', int(body.customer_id, 'Customer'));
+  if (!customer) throw notFound('Customer');
+  const d = date(body.date ?? ctx.today, 'Sale date');
+  await assertOperatingDate(ctx, d);
+  if (!Array.isArray(body.items) || !body.items.length) throw bad('Add at least one product');
+
+  const renewFrom = body.renew_from_subscription_id
+    ? await one<any>(ctx.db, 'SELECT * FROM subscriptions WHERE id = ?', int(body.renew_from_subscription_id, 'Renewal'))
+    : null;
+  if (body.renew_from_subscription_id && !renewFrom) throw notFound('Subscription to renew');
+  if (renewFrom && renewFrom.final_status) throw bad(`That subscription is already ${renewFrom.final_status}`);
+  if (renewFrom && renewFrom.customer_id !== customer.id) throw bad('Renewal must be for the same customer');
+
+  const saleId = await ctx.alloc('sales');
+  const items: any[] = [];
+  const subs: any[] = [];
+  let subtotal = 0;
+  for (const [i, it] of body.items.entries()) {
+    const product = it.product_id ? await one<any>(ctx.db, 'SELECT * FROM products WHERE id = ?', int(it.product_id, 'Product')) : null;
+    if (it.product_id && !product) throw notFound('Product');
+    if (product?.archived_at) throw bad(`${product.name} is archived`);
+    const description = str(it.description, 'Item description', { max: 200 }) ?? product?.name;
+    if (!description) throw bad(`Item ${i + 1} needs a product or description`);
+    const qty = int(it.qty ?? 1, 'Quantity', { min: 1 });
+    const unit_price = int(it.unit_price ?? product?.default_price, 'Price', { min: 0 });
+    const line_total = qty * unit_price;
+    subtotal += line_total;
+    items.push({ id: await ctx.alloc('sale_items'), product_id: product?.id ?? null, description, qty, unit_price, line_total });
+    if (product?.type === 'subscription') {
+      let start = it.start_date ? date(it.start_date, 'Start date') : d;
+      if (renewFrom && !it.start_date && renewFrom.product_id === product.id) {
+        // Renewal continues from the old expiry; if it already lapsed, from the sale date.
+        const nextDay = addDuration(renewFrom.expiry_date, 1, 'day');
+        start = nextDay > d ? nextDay : d;
+      }
+      const expiry = it.expiry_date ? date(it.expiry_date, 'Expiry date') : addDuration(start, product.duration_value * qty, product.duration_unit);
+      if (expiry < start) throw bad('Expiry is before start');
+      subs.push({
+        id: await ctx.alloc('subscriptions'),
+        product_id: product.id,
+        product_name: product.name,
+        start_date: start,
+        expiry_date: expiry,
+        price: line_total,
+        account_note: str(it.account_note, 'Account / screen', { max: 120 }),
+      });
+    }
+  }
+  const discount = int(body.discount ?? 0, 'Discount', { min: 0 });
+  if (discount > subtotal) throw bad('Discount is more than the total');
+  const total = subtotal - discount;
+
+  const num = await nextNumber(ctx, 'sale');
+  const number = `S-${year(d)}-${String(num.value).padStart(4, '0')}`;
+  const ar = await systemAccount(ctx, 'ar');
+  const rev = await systemAccount(ctx, 'sales');
+  const stmts: Stmt[] = [
+    num.stmt,
+    stmt(
+      ctx.db,
+      'INSERT INTO sales (id, number, customer_id, date, subtotal, discount, total, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      saleId, number, customer.id, d, subtotal, discount, total, str(body.notes, 'Notes', { max: 1000 }),
+    ),
+  ];
+  for (const it of items) {
+    stmts.push(stmt(ctx.db, 'INSERT INTO sale_items (id, sale_id, product_id, description, qty, unit_price, line_total) VALUES (?, ?, ?, ?, ?, ?, ?)', it.id, saleId, it.product_id, it.description, it.qty, it.unit_price, it.line_total));
+  }
+  let entryId: number | null = null;
+  if (total > 0) {
+    const entry = await buildEntry(ctx, {
+      date: d,
+      type: 'sale',
+      memo: `Sale ${number}`,
+      ref_type: 'sale',
+      ref_id: saleId,
+      lines: [
+        { account_id: ar.id, amount: total, customer_id: customer.id },
+        { account_id: rev.id, amount: -total, customer_id: customer.id },
+      ],
+    });
+    entryId = entry.id;
+    stmts.push(...entry.stmts, stmt(ctx.db, 'UPDATE sales SET journal_entry_id = ? WHERE id = ?', entry.id, saleId));
+  }
+  for (const s of subs) {
+    const isRenewal = renewFrom && renewFrom.product_id === s.product_id;
+    stmts.push(
+      stmt(
+        ctx.db,
+        `INSERT INTO subscriptions (id, customer_id, product_id, product_name, sale_id, start_date, expiry_date, price, renewed_from_id, account_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        s.id, customer.id, s.product_id, s.product_name, saleId, s.start_date, s.expiry_date, s.price, isRenewal ? renewFrom.id : null, s.account_note ?? (isRenewal ? renewFrom.account_note : null),
+      ),
+    );
+    if (isRenewal) {
+      stmts.push(stmt(ctx.db, "UPDATE subscriptions SET final_status = 'renewed', renewed_to_id = ? WHERE id = ? AND final_status IS NULL", s.id, renewFrom.id));
+    }
+  }
+  if (renewFrom && !subs.some((s) => s.product_id === renewFrom.product_id)) throw bad('A renewal must include the same product');
+
+  let payment: { id: number; number: string } | null = null;
+  if (body.payment && Number(body.payment.amount) > 0) {
+    const p = await buildPayment(ctx, saleId, customer.id, total, { ...body.payment, date: body.payment.date ?? d });
+    stmts.push(...p.stmts);
+    payment = { id: p.id, number: p.number };
+  }
+  stmts.push(audit(ctx, 'create', 'sale', saleId, null, { number, customer_id: customer.id, date: d, items, discount, total, subscriptions: subs, payment, renew_from: renewFrom?.id ?? null, entry_id: entryId }));
+  await ctx.db.batch(stmts);
+  return { id: saleId, number, total, payment, subscriptions: subs };
+}
+
+/** Money a customer already owed on the go-live date. No revenue: it is offset to opening balance. */
+export async function createOpeningReceivable(ctx: Ctx, body: any) {
+  const customer = await one<any>(ctx.db, 'SELECT * FROM customers WHERE id = ?', int(body.customer_id, 'Customer'));
+  if (!customer) throw notFound('Customer');
+  const amount = int(body.amount, 'Amount owed', { min: 1 });
+  const d = await getSetting(ctx, 'go_live_date');
+  const description = str(body.description, 'Description', { max: 200 }) ?? 'Balance owed before go-live';
+  const saleId = await ctx.alloc('sales');
+  const num = await nextNumber(ctx, 'sale');
+  const number = `S-${year(d)}-${String(num.value).padStart(4, '0')}`;
+  const ar = await systemAccount(ctx, 'ar');
+  const ob = await systemAccount(ctx, 'opening_business');
+  const entry = await buildEntry(ctx, {
+    date: d,
+    type: 'opening',
+    memo: `Opening receivable ${customer.code}`,
+    ref_type: 'sale',
+    ref_id: saleId,
+    lines: [
+      { account_id: ar.id, amount, customer_id: customer.id },
+      { account_id: ob.id, amount: -amount },
+    ],
+  });
+  await ctx.db.batch([
+    num.stmt,
+    ...entry.stmts,
+    stmt(ctx.db, 'INSERT INTO sales (id, number, customer_id, date, is_opening, subtotal, discount, total, notes, journal_entry_id) VALUES (?, ?, ?, ?, 1, ?, 0, ?, ?, ?)', saleId, number, customer.id, d, amount, amount, description, entry.id),
+    stmt(ctx.db, 'INSERT INTO sale_items (id, sale_id, description, qty, unit_price, line_total) VALUES (?, ?, ?, 1, ?, ?)', await ctx.alloc('sale_items'), saleId, description, amount, amount),
+    audit(ctx, 'create', 'opening_receivable', saleId, null, { customer_id: customer.id, amount, description }),
+  ]);
+  return { id: saleId, number };
+}
+
+export async function recordPayment(ctx: Ctx, saleId: number, body: any) {
+  const { sale, outstanding } = await saleOutstanding(ctx, saleId);
+  if (sale.voided_at) throw bad('This sale is voided');
+  if (outstanding <= 0) throw bad('This sale is already fully paid');
+  const p = await buildPayment(ctx, saleId, sale.customer_id, outstanding, { ...body, date: body.date ?? ctx.today });
+  await ctx.db.batch([...p.stmts, audit(ctx, 'create', 'payment', p.id, null, { sale_id: saleId, ...body, pkr_amount: p.pkr })]);
+  return { id: p.id, number: p.number };
+}
+
+export async function voidPayment(ctx: Ctx, paymentId: number, body: any) {
+  const p = await one<any>(ctx.db, 'SELECT * FROM payments WHERE id = ?', paymentId);
+  if (!p) throw notFound('Payment');
+  if (p.voided_at) throw bad('Payment is already voided');
+  const reason = str(body.reason, 'Reason', { required: true, max: 300 })!;
+  const r = await buildReversal(ctx, p.journal_entry_id, `Void payment ${p.number}: ${reason}`);
+  await ctx.db.batch([
+    ...r.stmts,
+    stmt(ctx.db, 'UPDATE payments SET voided_at = ?, void_reason = ? WHERE id = ?', new Date().toISOString(), reason, paymentId),
+    audit(ctx, 'void', 'payment', paymentId, p, { reason, reversal_id: r.id }),
+  ]);
+  return { ok: true };
+}
+
+export async function voidSale(ctx: Ctx, saleId: number, body: any) {
+  const { sale } = await saleOutstanding(ctx, saleId);
+  if (sale.voided_at) throw bad('Sale is already voided');
+  const live = await one<{ n: number }>(ctx.db, 'SELECT COUNT(*) AS n FROM payments WHERE sale_id = ? AND voided_at IS NULL', saleId);
+  if (live!.n > 0) throw bad('Void its payments first (refund recorded), then void the sale');
+  const reason = str(body.reason, 'Reason', { required: true, max: 300 })!;
+  const stmts: Stmt[] = [];
+  if (sale.journal_entry_id) {
+    const r = await buildReversal(ctx, sale.journal_entry_id, `Void sale ${sale.number}: ${reason}`);
+    stmts.push(...r.stmts);
+  }
+  const subs = await all<any>(ctx.db, 'SELECT * FROM subscriptions WHERE sale_id = ?', saleId);
+  for (const s of subs) {
+    stmts.push(stmt(ctx.db, "UPDATE subscriptions SET final_status = 'cancelled', cancel_reason = ? WHERE id = ?", `Sale ${sale.number} voided`, s.id));
+    if (s.renewed_from_id) {
+      // Undo the renewal link so the earlier subscription shows up for renewal again.
+      stmts.push(stmt(ctx.db, 'UPDATE subscriptions SET final_status = NULL, renewed_to_id = NULL WHERE id = ? AND renewed_to_id = ?', s.renewed_from_id, s.id));
+    }
+  }
+  stmts.push(
+    stmt(ctx.db, 'UPDATE sales SET voided_at = ?, void_reason = ? WHERE id = ?', new Date().toISOString(), reason, saleId),
+    audit(ctx, 'void', 'sale', saleId, sale, { reason }),
+  );
+  await ctx.db.batch(stmts);
+  return { ok: true };
+}
+
+export async function listSales(ctx: Ctx, opts: { from?: string; to?: string; status?: string; limit?: number } = {}) {
+  const where = ['1=1'];
+  const args: unknown[] = [];
+  if (opts.from) (where.push('s.date >= ?'), args.push(opts.from));
+  if (opts.to) (where.push('s.date <= ?'), args.push(opts.to));
+  const rows = await all<any>(
+    ctx.db,
+    `SELECT s.*, c.code AS customer_code, c.name AS customer_name,
+            (SELECT GROUP_CONCAT(description, ', ') FROM sale_items WHERE sale_id = s.id) AS items,
+            COALESCE((SELECT SUM(pkr_amount) FROM payments WHERE sale_id = s.id AND voided_at IS NULL), 0) AS paid
+       FROM sales s JOIN customers c ON c.id = s.customer_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY s.date DESC, s.id DESC LIMIT ?`,
+    ...args,
+    Math.min(opts.limit ?? 200, 1000),
+  );
+  for (const r of rows) {
+    r.outstanding = r.voided_at ? 0 : r.total - r.paid;
+    r.payment_status = r.voided_at ? 'void' : r.outstanding <= 0 ? 'paid' : r.paid > 0 ? 'partly paid' : 'unpaid';
+  }
+  return opts.status ? rows.filter((r) => r.payment_status === opts.status) : rows;
+}
+
+export async function getSale(ctx: Ctx, id: number) {
+  const { sale, paid, outstanding } = await saleOutstanding(ctx, id);
+  sale.paid = paid;
+  sale.outstanding = outstanding;
+  sale.customer = await one(ctx.db, 'SELECT * FROM customers WHERE id = ?', sale.customer_id);
+  sale.items = await all(ctx.db, 'SELECT * FROM sale_items WHERE sale_id = ? ORDER BY id', id);
+  sale.payments = await all(ctx.db, 'SELECT p.*, a.name AS account_name, a.currency FROM payments p JOIN accounts a ON a.id = p.account_id WHERE sale_id = ? ORDER BY p.id', id);
+  sale.subscriptions = await all(ctx.db, 'SELECT * FROM subscriptions WHERE sale_id = ?', id);
+  return sale;
+}
+
+/** Everything a receipt shows, computed at the time of that payment. */
+export async function getReceipt(ctx: Ctx, paymentId: number) {
+  const p = await one<any>(ctx.db, 'SELECT p.*, a.name AS account_name, a.currency FROM payments p JOIN accounts a ON a.id = p.account_id WHERE p.id = ?', paymentId);
+  if (!p) throw notFound('Receipt');
+  const sale = await getSale(ctx, p.sale_id);
+  const paidUpTo = await one<{ s: number }>(
+    ctx.db,
+    'SELECT COALESCE(SUM(pkr_amount),0) AS s FROM payments WHERE sale_id = ? AND voided_at IS NULL AND id <= ?',
+    p.sale_id,
+    p.id,
+  );
+  const settings = Object.fromEntries((await all<any>(ctx.db, 'SELECT key, value FROM settings')).map((r) => [r.key, r.value]));
+  return {
+    payment: p,
+    sale: { number: sale.number, date: sale.date, items: sale.items, subtotal: sale.subtotal, discount: sale.discount, total: sale.total },
+    customer: sale.customer,
+    subscriptions: sale.subscriptions,
+    paid_to_date: paidUpTo!.s,
+    remaining: Math.max(0, sale.total - paidUpTo!.s),
+    business: { name: settings.business_name, whatsapp: settings.whatsapp_number, footer: settings.receipt_footer },
+  };
+}
+
+// ---------------- Subscriptions ----------------
+
+export type SubStatus = 'active' | 'expiring' | 'expired' | 'renewed' | 'cancelled';
+
+export function subStatus(s: { final_status: string | null; expiry_date: string }, today: string): { status: SubStatus; days_left: number } {
+  const days_left = daysBetween(today, s.expiry_date);
+  if (s.final_status === 'renewed' || s.final_status === 'cancelled') return { status: s.final_status, days_left };
+  if (days_left < 0) return { status: 'expired', days_left };
+  if (days_left <= 7) return { status: 'expiring', days_left };
+  return { status: 'active', days_left };
+}
+
+export async function listSubscriptions(ctx: Ctx, opts: { status?: string; customer_id?: number; within_days?: number } = {}) {
+  const where = ['1=1'];
+  const args: unknown[] = [];
+  if (opts.customer_id) (where.push('s.customer_id = ?'), args.push(opts.customer_id));
+  if (opts.status === 'open') where.push('s.final_status IS NULL');
+  const rows = await all<any>(
+    ctx.db,
+    `SELECT s.*, c.code AS customer_code, c.name AS customer_name, c.whatsapp, c.phone,
+            (SELECT COALESCE(SUM(p.pkr_amount),0) FROM payments p WHERE p.sale_id = s.sale_id AND p.voided_at IS NULL) AS sale_paid,
+            (SELECT total FROM sales WHERE id = s.sale_id) AS sale_total
+       FROM subscriptions s JOIN customers c ON c.id = s.customer_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY s.expiry_date ASC LIMIT 2000`,
+    ...args,
+  );
+  const out = rows.map((r) => ({ ...r, ...subStatus(r, ctx.today) }));
+  return out.filter((r) => {
+    if (opts.within_days !== undefined && r.days_left > opts.within_days) return false;
+    if (opts.status && opts.status !== 'open' && r.status !== opts.status) return false;
+    return true;
+  });
+}
+
+/** Renewal board: open subscriptions grouped by how soon they expire. */
+export async function renewalBoard(ctx: Ctx) {
+  const open = await listSubscriptions(ctx, { status: 'open', within_days: 31 });
+  const lapsedLimit = -60; // older lapses drop off the board (still visible in Subscriptions)
+  const board = { overdue: [] as any[], today: [] as any[], next3: [] as any[], next7: [] as any[], later: [] as any[] };
+  for (const s of open) {
+    if (s.days_left < 0) {
+      if (s.days_left >= lapsedLimit) board.overdue.push(s);
+    } else if (s.days_left === 0) board.today.push(s);
+    else if (s.days_left <= 3) board.next3.push(s);
+    else if (s.days_left <= 7) board.next7.push(s);
+    else board.later.push(s);
+  }
+  board.overdue.reverse();
+  return board;
+}
+
+/** Subscriptions still running on go-live day, carried in for renewal tracking. No money involved. */
+export async function createOpeningSubscription(ctx: Ctx, body: any) {
+  const customer = await one<any>(ctx.db, 'SELECT * FROM customers WHERE id = ?', int(body.customer_id, 'Customer'));
+  if (!customer) throw notFound('Customer');
+  const product = body.product_id ? await one<any>(ctx.db, 'SELECT * FROM products WHERE id = ?', int(body.product_id, 'Product')) : null;
+  const product_name = product?.name ?? str(body.product_name, 'Product', { required: true, max: 120 });
+  const expiry = date(body.expiry_date, 'Expiry date');
+  const start = body.start_date ? date(body.start_date, 'Start date') : ctx.today;
+  const price = int(body.price ?? product?.default_price ?? 0, 'Renewal price', { min: 0 });
+  const id = await ctx.alloc('subscriptions');
+  const row = { id, customer_id: customer.id, product_id: product?.id ?? null, product_name, start_date: start, expiry_date: expiry, price, account_note: str(body.account_note, 'Account / screen', { max: 120 }), notes: str(body.notes, 'Notes', { max: 1000 }) };
+  await ctx.db.batch([
+    stmt(
+      ctx.db,
+      'INSERT INTO subscriptions (id, customer_id, product_id, product_name, start_date, expiry_date, price, is_opening, account_note, notes) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
+      row.id, row.customer_id, row.product_id, row.product_name, row.start_date, row.expiry_date, row.price, row.account_note, row.notes,
+    ),
+    audit(ctx, 'create', 'opening_subscription', id, null, row),
+  ]);
+  return row;
+}
+
+export async function updateSubscription(ctx: Ctx, id: number, body: any) {
+  const before = await one<any>(ctx.db, 'SELECT * FROM subscriptions WHERE id = ?', id);
+  if (!before) throw notFound('Subscription');
+  const after: any = {
+    expiry_date: body.expiry_date !== undefined ? date(body.expiry_date, 'Expiry date') : before.expiry_date,
+    start_date: body.start_date !== undefined ? date(body.start_date, 'Start date') : before.start_date,
+    account_note: body.account_note !== undefined ? str(body.account_note, 'Account / screen', { max: 120 }) : before.account_note,
+    notes: body.notes !== undefined ? str(body.notes, 'Notes', { max: 1000 }) : before.notes,
+    price: body.price !== undefined ? int(body.price, 'Renewal price', { min: 0 }) : before.price,
+    final_status: before.final_status,
+    cancel_reason: before.cancel_reason,
+  };
+  if (body.cancel) {
+    if (before.final_status) throw bad(`Already ${before.final_status}`);
+    after.final_status = 'cancelled';
+    after.cancel_reason = str(body.cancel_reason, 'Reason', { required: true, max: 300 });
+  }
+  if (body.reopen) {
+    if (before.final_status !== 'cancelled') throw bad('Only a cancelled subscription can be reopened');
+    after.final_status = null;
+    after.cancel_reason = null;
+  }
+  if (after.expiry_date < after.start_date) throw bad('Expiry is before start');
+  await ctx.db.batch([
+    stmt(
+      ctx.db,
+      'UPDATE subscriptions SET expiry_date = ?, start_date = ?, account_note = ?, notes = ?, price = ?, final_status = ?, cancel_reason = ? WHERE id = ?',
+      after.expiry_date, after.start_date, after.account_note, after.notes, after.price, after.final_status, after.cancel_reason, id,
+    ),
+    audit(ctx, 'update', 'subscription', id, before, after),
+  ]);
+  return { ...before, ...after };
+}

@@ -1,0 +1,41 @@
+name: Nightly backup
+
+on:
+  schedule:
+    - cron: '30 19 * * *' # 00:30 Pakistan time
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Check secrets
+        run: |
+          if [ -z "$BACKUP_PASSPHRASE" ]; then echo "::error::Add a BACKUP_PASSPHRASE repository secret (see README)."; exit 1; fi
+      - name: Export the database
+        run: |
+          ID=$(npx wrangler d1 list --json | jq -r '.[] | select(.name=="toolzify-erp") | .uuid')
+          sed -i "s/REPLACE_WITH_D1_DATABASE_ID/$ID/" wrangler.toml
+          npx wrangler d1 export toolzify-erp --remote --output backup.sql
+      - name: Encrypt
+        run: |
+          STAMP=$(TZ=Asia/Karachi date +%Y-%m-%d)
+          gzip -9 backup.sql
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" --symmetric --cipher-algo AES256 -o "toolzify-erp-$STAMP.sql.gz.gpg" backup.sql.gz
+          rm backup.sql.gz
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toolzify-erp-backup-${{ env.STAMP }}
+          path: toolzify-erp-*.sql.gz.gpg
+          retention-days: 30

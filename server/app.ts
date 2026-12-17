@@ -1,0 +1,95 @@
+import { Hono } from 'hono';
+import { AppError, int, karachiToday, makeCtx, type Ctx, type Db } from './db.ts';
+import { authorize, identify, type Env } from './auth.ts';
+import * as setup from './services/setup.ts';
+import * as catalog from './services/catalog.ts';
+import * as sales from './services/sales.ts';
+import * as money from './services/money.ts';
+
+type Vars = { ctx: Ctx; role: string };
+const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
+
+app.onError((err, c) => {
+  if (err instanceof AppError) return c.json({ error: err.message }, err.status as any);
+  console.error(err);
+  const msg = String((err as Error)?.message ?? err);
+  if (/UNIQUE constraint failed|SQLITE_CONSTRAINT/.test(msg)) {
+    return c.json({ error: 'Someone else saved at the same moment. Please try again.' }, 409);
+  }
+  return c.json({ error: 'Something went wrong. Nothing was saved.' }, 500);
+});
+
+app.use('*', async (c, next) => {
+  const email = await identify(c.req.raw, c.env);
+  const db = c.env.DB as unknown as Db;
+  const user = await authorize(db, email, c.env);
+  c.set('ctx', makeCtx(db, user.email, karachiToday()));
+  c.set('role', user.role);
+  if (c.req.method !== 'GET' && user.role === 'viewer') throw new AppError(403, 'Viewers cannot make changes');
+  await next();
+  c.header('Cache-Control', 'no-store');
+});
+
+const id = (c: any) => int(c.req.param('id'), 'id');
+const body = async (c: any) => {
+  try {
+    return await c.req.json();
+  } catch {
+    throw new AppError(400, 'Request body must be JSON');
+  }
+};
+
+app.get('/me', (c) => c.json({ email: c.get('ctx').user, role: c.get('role'), today: c.get('ctx').today }));
+
+// Setup
+app.get('/settings', async (c) => c.json(await setup.getSettings(c.get('ctx'))));
+app.put('/settings', async (c) => c.json(await setup.updateSettings(c.get('ctx'), await body(c))));
+app.get('/accounts', async (c) => c.json(await setup.listAccounts(c.get('ctx'), c.req.query('archived') === '1')));
+app.post('/accounts', async (c) => c.json(await setup.createAccount(c.get('ctx'), await body(c)), 201));
+app.put('/accounts/:id', async (c) => c.json(await setup.updateAccount(c.get('ctx'), id(c), await body(c))));
+app.post('/opening-balances', async (c) => c.json(await setup.postOpeningBalances(c.get('ctx'), await body(c)), 201));
+app.get('/funds', async (c) => c.json(await setup.listFunds(c.get('ctx'))));
+app.get('/audit', async (c) => c.json(await setup.listAudit(c.get('ctx'))));
+app.get('/entries', async (c) =>
+  c.json(await setup.listEntries(c.get('ctx'), { account_id: c.req.query('account_id') ? int(c.req.query('account_id'), 'account') : undefined, limit: c.req.query('limit') ? int(c.req.query('limit'), 'limit') : undefined })),
+);
+app.post('/entries/:id/void', async (c) => c.json(await setup.voidEntryGeneric(c.get('ctx'), id(c), (await body(c)).reason ?? null)));
+
+// Customers & products
+app.get('/customers', async (c) => c.json(await catalog.listCustomers(c.get('ctx'), c.req.query('q'), { owing: c.req.query('owing') === '1' })));
+app.post('/customers', async (c) => c.json(await catalog.createCustomer(c.get('ctx'), await body(c)), 201));
+app.get('/customers/:id', async (c) => c.json(await catalog.getCustomer(c.get('ctx'), id(c))));
+app.put('/customers/:id', async (c) => c.json(await catalog.updateCustomer(c.get('ctx'), id(c), await body(c))));
+app.get('/products', async (c) => c.json(await catalog.listProducts(c.get('ctx'), c.req.query('archived') === '1')));
+app.post('/products', async (c) => c.json(await catalog.createProduct(c.get('ctx'), await body(c)), 201));
+app.put('/products/:id', async (c) => c.json(await catalog.updateProduct(c.get('ctx'), id(c), await body(c))));
+
+// Sales, payments, receipts
+app.get('/sales', async (c) => c.json(await sales.listSales(c.get('ctx'), { from: c.req.query('from'), to: c.req.query('to'), status: c.req.query('status') })));
+app.post('/sales', async (c) => c.json(await sales.createSale(c.get('ctx'), await body(c)), 201));
+app.post('/opening-receivables', async (c) => c.json(await sales.createOpeningReceivable(c.get('ctx'), await body(c)), 201));
+app.get('/sales/:id', async (c) => c.json(await sales.getSale(c.get('ctx'), id(c))));
+app.post('/sales/:id/payments', async (c) => c.json(await sales.recordPayment(c.get('ctx'), id(c), await body(c)), 201));
+app.post('/sales/:id/void', async (c) => c.json(await sales.voidSale(c.get('ctx'), id(c), await body(c))));
+app.post('/payments/:id/void', async (c) => c.json(await sales.voidPayment(c.get('ctx'), id(c), await body(c))));
+app.get('/receipts/:id', async (c) => c.json(await sales.getReceipt(c.get('ctx'), id(c))));
+
+// Subscriptions
+app.get('/subscriptions', async (c) =>
+  c.json(await sales.listSubscriptions(c.get('ctx'), { status: c.req.query('status'), customer_id: c.req.query('customer_id') ? int(c.req.query('customer_id'), 'customer') : undefined })),
+);
+app.get('/renewals', async (c) => c.json(await sales.renewalBoard(c.get('ctx'))));
+app.post('/subscriptions/opening', async (c) => c.json(await sales.createOpeningSubscription(c.get('ctx'), await body(c)), 201));
+app.put('/subscriptions/:id', async (c) => c.json(await sales.updateSubscription(c.get('ctx'), id(c), await body(c))));
+
+// Money
+app.post('/transfers', async (c) => c.json(await money.transfer(c.get('ctx'), await body(c)), 201));
+app.post('/expenses', async (c) => c.json(await money.expense(c.get('ctx'), await body(c)), 201));
+app.post('/income', async (c) => c.json(await money.income(c.get('ctx'), await body(c)), 201));
+app.post('/owner-withdrawals', async (c) => c.json(await money.ownerMove(c.get('ctx'), await body(c), 'withdrawal'), 201));
+app.post('/owner-capital', async (c) => c.json(await money.ownerMove(c.get('ctx'), await body(c), 'capital'), 201));
+app.get('/dashboard', async (c) => c.json(await money.dashboard(c.get('ctx'))));
+
+app.notFound((c) => c.json({ error: 'Not found' }, 404));
+
+export default app;
