@@ -35,7 +35,6 @@ export default function Products() {
             </tr>
           ))}
         </Table>
-        <p className="mt-3 text-xs text-slate-500">Prices here are only defaults. You can change the price on every sale.</p>
       </Card>
       {edit && <ProductModal product={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); list.reload(); }} />}
     </Page>
@@ -81,15 +80,15 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
       <Alert>{act.error}</Alert>
       <div className="grid gap-3">
         <Field label="Name">
-          <Input value={f.name} onChange={set('name')} placeholder="e.g. Netflix Premium 1 screen" />
+          <Input value={f.name} onChange={set('name')} placeholder="e.g. Netflix 1 month" />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Category (optional)">
-            <Input value={f.category} onChange={set('category')} placeholder="Streaming, AI tools…" />
+          <Field label="Category">
+            <Input value={f.category} onChange={set('category')} />
           </Field>
           <Field label="Type">
             <Select value={f.type} onChange={set('type')}>
-              <option value="subscription">Subscription (has expiry)</option>
+              <option value="subscription">Subscription</option>
               <option value="one_time">One-time</option>
             </Select>
           </Field>
@@ -109,10 +108,10 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
           </div>
         )}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Default price (Rs)">
+          <Field label="Price (Rs)">
             <Input inputMode="decimal" value={f.default_price} onChange={set('default_price')} />
           </Field>
-          <Field label="Default cost (Rs)" hint="What you usually pay the supplier">
+          <Field label="Cost (Rs)">
             <Input inputMode="decimal" value={f.default_cost} onChange={set('default_cost')} />
           </Field>
         </div>
@@ -124,7 +123,7 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
           price={f.default_price}
           set={set}
         />
-        <Field label="Notes (optional)">
+        <Field label="Notes">
           <Textarea value={f.description} onChange={set('description')} />
         </Field>
         <div className="flex justify-between gap-2">
@@ -158,7 +157,7 @@ function SharedAccount({ on, setOn, seats, accountCost, price, set }: { on: bool
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold text-slate-900">Shared account</div>
-          <div className="mt-0.5 text-xs text-slate-500">Turn on if you buy one account and sell access to several customers, like a shared Netflix or ChatGPT. Tracks when the account's cost is recovered. Leave off for private accounts.</div>
+          <div className="mt-0.5 text-xs text-slate-500">One account sold to several customers</div>
         </div>
         <button
           type="button"
@@ -177,14 +176,13 @@ function SharedAccount({ on, setOn, seats, accountCost, price, set }: { on: bool
             <Field label="Customers per account">
               <Input type="number" min={2} max={100} value={seats} onChange={set('seats_per_account')} placeholder="e.g. 5" />
             </Field>
-            <Field label="Cost of one account (Rs)" hint="What you pay for the whole account">
+            <Field label="Account cost (Rs)">
               <Input inputMode="decimal" value={accountCost} onChange={set('account_cost')} placeholder="e.g. 3000" />
             </Field>
           </div>
           {breakEven !== null && (
             <p className="text-xs text-slate-600">
-              Break-even is {money(breakEven)} per customer.
-              {seatsToRecover !== null && <> At your default price, the cost is recovered after {seatsToRecover} of {n} customer{seatsToRecover === 1 ? '' : 's'}{seatsToRecover > n ? ', which is more customers than the account holds' : ''}.</>}
+              Break-even {money(breakEven)} per customer{seatsToRecover !== null && <> · recovered after {seatsToRecover} of {n}</>}
             </p>
           )}
         </div>
