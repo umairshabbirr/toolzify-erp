@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from './api.ts';
 
 export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
@@ -215,8 +216,9 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
     return () => window.removeEventListener('keydown', esc);
   }, [open, onClose]);
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex animate-fade items-end justify-center bg-[#0e0a1c]/40 p-0 backdrop-blur-sm md:items-center md:p-4" onClick={onClose}>
+  // Rendered into <body> so no animated parent can trap it under the top bar.
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex animate-fade items-end justify-center bg-[#0e0a1c]/40 p-0 backdrop-blur-sm md:items-center md:p-4" onClick={onClose}>
       <div className="glass max-h-[92vh] w-full animate-pop overflow-y-auto rounded-t-3xl !bg-white/90 p-6 shadow-2xl md:max-w-lg md:rounded-3xl dark:!bg-[#1a1030]/95" onClick={(e) => e.stopPropagation()}>
         <div className="mb-5 flex items-center justify-between">
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>
@@ -226,6 +228,7 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
