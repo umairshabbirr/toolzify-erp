@@ -1,3 +1,4 @@
+import { IconProducts } from '../icons.tsx';
 import { useState } from 'react';
 import { api, money, plain, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Table, Textarea, useAction, useApi } from '../ui.tsx';
@@ -7,7 +8,7 @@ export default function Products() {
   const list = useApi<any[]>(`/products${showArchived ? '?archived=1' : ''}`);
   const [edit, setEdit] = useState<any>(null);
   return (
-    <Page title="Products" actions={<Button onClick={() => setEdit({})}>Add product</Button>}>
+    <Page title="Products" icon={<IconProducts />} accent="sky" actions={<Button onClick={() => setEdit({})}>Add product</Button>}>
       <Alert>{list.error}</Alert>
       <Card>
         <label className="mb-3 flex items-center gap-2 text-sm text-slate-600">

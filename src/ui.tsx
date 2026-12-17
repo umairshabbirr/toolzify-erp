@@ -24,13 +24,16 @@ export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   return { data, error, loading, reload, setData };
 }
 
-export function Page({ title, subtitle, actions, children }: { title: string; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function Page({ title, subtitle, actions, children, icon, accent = 'violet' }: { title: string; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; icon?: ReactNode; accent?: Accent }) {
   return (
     <div className="mx-auto max-w-7xl animate-rise px-4 pb-10 pt-4 md:px-8 md:pt-6">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 md:text-3xl">{title}</h1>
-          {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
+        <div className="flex items-center gap-3.5">
+          {icon && <div className={`hidden h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br text-[24px] text-[#fff] shadow-lg sm:flex ${accents[accent]}`}>{icon}</div>}
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900 md:text-[28px]">{title}</h1>
+            {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}
+          </div>
         </div>
         <div className="no-print flex flex-wrap gap-2">{actions}</div>
       </div>
@@ -78,15 +81,27 @@ const statTones = {
   bad: { text: 'text-rose-700', chip: 'from-rose-400 to-pink-600' },
 };
 
-export function Stat({ label, value, hint, tone = 'default', icon }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'good' | 'warn' | 'bad'; icon?: ReactNode }) {
+const accents = {
+  violet: 'from-[#8450bd] to-[#3d1b68] shadow-violet-700/30',
+  fuchsia: 'from-[#e879f9] to-[#a21caf] shadow-fuchsia-600/30',
+  indigo: 'from-[#818cf8] to-[#4338ca] shadow-indigo-600/30',
+  sky: 'from-[#7dd3fc] to-[#0284c7] shadow-sky-600/30',
+  emerald: 'from-[#6ee7b7] to-[#059669] shadow-emerald-600/30',
+  amber: 'from-[#fcd34d] to-[#ea580c] shadow-orange-500/30',
+  rose: 'from-[#fda4af] to-[#e11d48] shadow-rose-600/30',
+};
+export type Accent = keyof typeof accents;
+
+export function Stat({ label, value, hint, tone = 'default', icon, accent }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'good' | 'warn' | 'bad'; icon?: ReactNode; accent?: Accent }) {
   const t = statTones[tone];
+  const chip = accent ? accents[accent] : `${t.chip} shadow-violet-500/20`;
   return (
     <div className="glass group relative overflow-hidden rounded-3xl p-5 transition duration-300 hover:-translate-y-0.5">
       <div className="flex items-start justify-between gap-3">
-        <div className="text-[13px] font-medium text-slate-500">{label}</div>
-        {icon && <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${t.chip} text-[#fff] shadow-lg shadow-violet-500/20 transition group-hover:scale-110`}>{icon}</div>}
+        <div className="text-[13px] font-semibold text-slate-500">{label}</div>
+        {icon && <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${chip} text-[22px] text-[#fff] shadow-lg transition duration-300 group-hover:rotate-[-6deg] group-hover:scale-110`}>{icon}</div>}
       </div>
-      <div className={`mt-2 text-2xl font-bold tracking-tight ${t.text}`}>{value}</div>
+      <div className={`font-display mt-1 text-[26px] font-semibold tracking-tight ${t.text}`}>{value}</div>
       {hint && <div className="mt-1 text-xs text-slate-500">{hint}</div>}
     </div>
   );

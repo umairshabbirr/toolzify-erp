@@ -1,3 +1,4 @@
+import { IconMoney } from '../icons.tsx';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
@@ -39,7 +40,7 @@ export default function Money() {
 
   return (
     <Page
-      title="Money"
+      title="Money" icon={<IconMoney />} accent="emerald"
       actions={
         <>
           <Button onClick={() => setMode('expense')}>Expense</Button>

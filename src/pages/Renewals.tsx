@@ -1,3 +1,4 @@
+import { IconRenewals } from '../icons.tsx';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, fillTemplate, fmtDate, money, toMinor, waLink } from '../api.ts';
@@ -29,7 +30,7 @@ export default function Renewals() {
     });
 
   return (
-    <Page title="Renewals" actions={<Button kind="secondary" onClick={() => setOpening(true)}>Add running subscription</Button>}>
+    <Page title="Renewals" icon={<IconRenewals />} accent="fuchsia" actions={<Button kind="secondary" onClick={() => setOpening(true)}>Add running subscription</Button>}>
       <Alert>{board.error}</Alert>
       <p className="mb-4 text-sm text-slate-600">
         Subscriptions are never marked renewed by themselves. Press <b>Renew</b> to record the renewal sale, or <b>Cancel</b> if the customer is not renewing.

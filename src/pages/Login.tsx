@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { IconArrowRight as ArrowRight, IconEye as Eye, IconEyeOff as EyeOff, IconKey as KeyRound, IconLock as Lock, IconMail as Mail, IconShield as ShieldCheck } from '../icons.tsx';
 import { api } from '../api.ts';
 import { useAction } from '../ui.tsx';
 
@@ -21,17 +21,15 @@ export default function Login({ onSignedIn }: { onSignedIn: () => void }) {
         <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-[#c8afdf80] to-transparent" aria-hidden />
         <div className="relative">
           <div className="mb-8 flex flex-col items-center text-center">
-            <img src="/icon.png" alt="Toolzify" className="mb-5 h-16 w-16 rounded-2xl shadow-[0_10px_40px_-5px_rgba(132,80,189,0.6)]" />
-            <h1 className="bg-gradient-to-r from-[#ffffff] to-[#c8afdf] bg-clip-text text-3xl font-bold tracking-tight text-transparent">
-              {mode === 'setup' ? 'Set your password' : 'Welcome back'}
-            </h1>
-            <p className="mt-2 text-sm text-[#ffffff99]">{mode === 'setup' ? 'One-time owner setup for Toolzify Business OS' : 'Sign in to Toolzify Business OS'}</p>
+            <div className="font-display mb-7 bg-gradient-to-r from-[#ffffff] via-[#e4d4f5] to-[#a57fd0] bg-clip-text text-[44px] font-bold leading-none tracking-[-0.045em] text-transparent">Toolzify</div>
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-[#ffffff]">{mode === 'setup' ? 'Set your password' : 'Welcome back'}</h1>
+            <p className="mt-2 text-sm text-[#ffffff99]">{mode === 'setup' ? 'One-time owner setup' : 'Sign in to continue'}</p>
           </div>
           {mode === 'login' && <LoginForm onSignedIn={onSignedIn} onReset={() => setMode('setup')} />}
           {mode === 'setup' && <SetupForm onDone={() => setMode('login')} onBack={() => setMode('login')} />}
           {mode === null && <div className="h-40" />}
           <p className="mt-8 flex items-center justify-center gap-1.5 text-xs text-[#ffffff66]">
-            <ShieldCheck size={14} /> Private system · encrypted connection
+            <ShieldCheck size={15} /> Private and encrypted
           </p>
         </div>
       </div>

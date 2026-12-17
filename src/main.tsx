@@ -2,8 +2,8 @@ import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 're
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import {
-  Activity as ActivityIcon, BarChart3, Boxes, CalendarClock, LayoutDashboard, LogOut, Menu, Moon, PiggyBank, Plus, Search, Settings, ShoppingBag, Sun, Users, Wallet, X,
-} from 'lucide-react';
+  IconActivity, IconClose, IconContext, IconCustomers, IconDashboard, IconFunds, IconMenu, IconMoney, IconMoon, IconPlus, IconProducts, IconRenewals, IconReports, IconSales, IconSearch, IconSetup, IconSignOut, IconSun,
+} from './icons.tsx';
 import './index.css';
 import { api, ApiError } from './api.ts';
 import Login from './pages/Login.tsx';
@@ -19,19 +19,20 @@ import Receipt from './pages/Receipt.tsx';
 import Funds from './pages/Funds.tsx';
 import Reports from './pages/Reports.tsx';
 
-const NAV: [string, string, ReactNode][] = [
-  ['/', 'Dashboard', <LayoutDashboard size={18} />],
-  ['/renewals', 'Renewals', <CalendarClock size={18} />],
-  ['/sales', 'Sales', <ShoppingBag size={18} />],
-  ['/customers', 'Customers', <Users size={18} />],
-  ['/money', 'Money', <Wallet size={18} />],
-  ['/funds', 'Funds', <PiggyBank size={18} />],
-  ['/reports', 'Reports', <BarChart3 size={18} />],
-  ['/products', 'Products', <Boxes size={18} />],
+// Each section has its own accent colour (brand purple plus complementary hues).
+const NAV: [string, string, ReactNode, string][] = [
+  ['/', 'Dashboard', <IconDashboard />, 'text-violet-500'],
+  ['/renewals', 'Renewals', <IconRenewals />, 'text-fuchsia-500'],
+  ['/sales', 'Sales', <IconSales />, 'text-indigo-500'],
+  ['/customers', 'Customers', <IconCustomers />, 'text-sky-500'],
+  ['/money', 'Money', <IconMoney />, 'text-emerald-500'],
+  ['/funds', 'Funds', <IconFunds />, 'text-amber-500'],
+  ['/reports', 'Reports', <IconReports />, 'text-rose-500'],
+  ['/products', 'Products', <IconProducts />, 'text-teal-500'],
 ];
-const NAV_BOTTOM: [string, string, ReactNode][] = [
-  ['/setup', 'Setup', <Settings size={18} />],
-  ['/activity', 'Activity log', <ActivityIcon size={18} />],
+const NAV_BOTTOM: [string, string, ReactNode, string][] = [
+  ['/setup', 'Setup', <IconSetup />, 'text-slate-500'],
+  ['/activity', 'Activity log', <IconActivity />, 'text-slate-500'],
 ];
 
 export function useTheme() {
@@ -54,32 +55,39 @@ function Background() {
   );
 }
 
-function greeting(today?: string) {
-  const h = new Date(Date.now() + 5 * 3600_000).getUTCHours();
-  const g = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  return today ? g : g;
+export function greeting() {
+  const h = new Date(Date.now() + 5 * 3600_000).getUTCHours(); // Pakistan time
+  return h >= 5 && h < 12 ? 'Good Morning' : h >= 12 && h < 17 ? 'Good Afternoon' : h >= 17 && h < 21 ? 'Good Evening' : 'Good Night';
 }
 
-function NavItem({ to, label, icon, onClick }: { to: string; label: string; icon: ReactNode; onClick: () => void }) {
+export function Wordmark({ className = '' }: { className?: string }) {
+  return <span className={`wordmark ${className}`}>Toolzify</span>;
+}
+
+function NavItem({ to, label, icon, accent, onClick }: { to: string; label: string; icon: ReactNode; accent: string; onClick: () => void }) {
   return (
     <NavLink
       to={to}
       end={to === '/'}
       onClick={onClick}
       className={({ isActive }) =>
-        `group relative flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition duration-200 ${
-          isActive ? 'brand-gradient text-[#fff] shadow-lg shadow-violet-700/30' : 'text-slate-600 hover:bg-white/60 hover:text-slate-900 dark:hover:bg-white/5'
+        `group relative flex items-center gap-3 rounded-2xl px-3 py-2.5 text-[14px] font-medium transition duration-200 ${
+          isActive ? 'brand-gradient text-[#fff] shadow-lg shadow-violet-700/30' : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:hover:bg-white/5'
         }`
       }
     >
-      <span className="transition group-hover:scale-110">{icon}</span>
-      {label}
+      {({ isActive }) => (
+        <>
+          <span className={`flex h-8 w-8 items-center justify-center rounded-xl text-[20px] transition duration-200 group-hover:scale-110 ${isActive ? 'bg-[#ffffff26] text-[#fff]' : `bg-white/70 shadow-sm dark:bg-white/5 ${accent}`}`}>{icon}</span>
+          {label}
+        </>
+      )}
     </NavLink>
   );
 }
 
 function Shell() {
-  const [me, setMe] = useState<{ data: { email: string; role: string; today: string } | null; error: string | null; out: boolean; loading: boolean }>({ data: null, error: null, out: false, loading: true });
+  const [me, setMe] = useState<{ data: { email: string; name: string; role: string; today: string } | null; error: string | null; out: boolean; loading: boolean }>({ data: null, error: null, out: false, loading: true });
   const check = useCallback(() => {
     api('/me')
       .then((data) => setMe({ data, error: null, out: false, loading: false }))
@@ -107,7 +115,7 @@ function Shell() {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Background />
-        <img src="/icon.png" alt="" className="h-14 w-14 animate-pulse rounded-2xl shadow-xl" />
+        <Wordmark className="animate-pulse text-4xl" />
       </div>
     );
   if (me.out) return <Login onSignedIn={check} />;
@@ -123,7 +131,8 @@ function Shell() {
       </div>
     );
   }
-  const initial = (me.data?.email ?? '?')[0].toUpperCase();
+  const firstName = (me.data?.name ?? '').split(/[\s@]/)[0] || 'there';
+  const initial = firstName[0].toUpperCase();
   const close = () => setOpen(false);
 
   return (
@@ -133,21 +142,17 @@ function Shell() {
         className={`no-print fixed inset-y-0 left-0 z-40 flex w-72 transform flex-col p-3 transition duration-300 md:sticky md:top-0 md:h-screen md:w-64 md:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
       >
         <div className="glass flex h-full flex-col rounded-3xl p-3">
-          <div className="flex items-center gap-3 px-2 pb-5 pt-2">
-            <img src="/icon.png" alt="" className="h-10 w-10 rounded-xl shadow-lg shadow-violet-700/30" />
-            <div className="min-w-0">
-              <div className="brand-text text-base font-extrabold leading-tight">Toolzify</div>
-              <div className="text-[11px] font-medium uppercase tracking-widest text-slate-500">Business OS</div>
-            </div>
-            <button className="ml-auto rounded-xl p-1.5 text-slate-500 md:hidden" onClick={close} aria-label="Close menu"><X size={18} /></button>
+          <div className="flex items-center px-3 pb-6 pt-3">
+            <Wordmark className="text-[28px]" />
+            <button className="ml-auto rounded-xl p-1.5 text-slate-500 md:hidden" onClick={close} aria-label="Close menu"><IconClose size={20} /></button>
           </div>
           <nav className="flex-1 space-y-1 overflow-y-auto">
-            {NAV.map(([to, label, icon]) => <NavItem key={to} to={to} label={label} icon={icon} onClick={close} />)}
+            {NAV.map(([to, label, icon, accent]) => <NavItem key={to} to={to} label={label} icon={icon} accent={accent} onClick={close} />)}
           </nav>
           <div className="space-y-1 border-t border-slate-200/60 pt-3">
-            {NAV_BOTTOM.map(([to, label, icon]) => <NavItem key={to} to={to} label={label} icon={icon} onClick={close} />)}
-            <button onClick={signOut} className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-rose-50 hover:text-rose-700">
-              <LogOut size={18} /> Sign out
+            {NAV_BOTTOM.map(([to, label, icon, accent]) => <NavItem key={to} to={to} label={label} icon={icon} accent={accent} onClick={close} />)}
+            <button onClick={signOut} className="group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-[14px] font-medium text-slate-600 transition hover:bg-rose-50 hover:text-rose-700">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/70 text-[20px] text-rose-500 shadow-sm transition group-hover:scale-110 dark:bg-white/5"><IconSignOut /></span> Sign out
             </button>
           </div>
         </div>
@@ -157,18 +162,21 @@ function Shell() {
       <main className="min-w-0 flex-1">
         <header className="no-print sticky top-0 z-20 px-3 pt-3 md:px-8">
           <div className="glass flex items-center gap-3 rounded-3xl px-3 py-2.5 md:px-4">
-            <button onClick={() => setOpen(true)} className="rounded-xl p-2 text-slate-600 md:hidden" aria-label="Menu"><Menu size={20} /></button>
-            <div className="hidden text-sm md:block">
-              <span className="text-slate-500">{greeting()},</span> <span className="font-semibold text-slate-900">Toolzify</span>
+            <button onClick={() => setOpen(true)} className="rounded-xl p-2 text-slate-600 md:hidden" aria-label="Menu"><IconMenu size={22} /></button>
+            <div className="hidden md:block">
+              <div className="font-display text-[17px] font-semibold tracking-tight text-slate-900">
+                {greeting()}, <span className="brand-text">{firstName}</span> <span className="inline-block origin-[70%_70%] animate-[wave_2.4s_ease-in-out_1]">👋</span>
+              </div>
             </div>
+            <div className="font-display text-[15px] font-semibold text-slate-900 md:hidden">{greeting()}, {firstName}</div>
             <form
-              className="relative ml-auto flex-1 md:max-w-sm"
+              className="relative ml-auto hidden flex-1 sm:block md:max-w-sm"
               onSubmit={(e) => {
                 e.preventDefault();
                 nav(`/customers?q=${encodeURIComponent(q)}`);
               }}
             >
-              <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <IconSearch size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
@@ -177,17 +185,17 @@ function Shell() {
               />
             </form>
             <button onClick={() => nav('/sales/new')} className="brand-gradient hidden items-center gap-1.5 rounded-2xl px-3.5 py-2 text-sm font-semibold text-[#fff] shadow-lg shadow-violet-700/25 transition hover:-translate-y-0.5 sm:inline-flex">
-              <Plus size={16} /> New sale
+              <IconPlus size={16} weight="bold" /> New sale
             </button>
             <div className="flex rounded-2xl bg-slate-100/80 p-1 text-xs font-semibold">
               <button onClick={() => theme.set(false)} className={`flex items-center gap-1 rounded-xl px-2 py-1.5 transition ${!theme.dark ? 'bg-white text-slate-900 shadow' : 'text-slate-500'}`} aria-label="Light mode">
-                <Sun size={14} /> <span className="hidden lg:inline">Light</span>
+                <IconSun size={15} /> <span className="hidden lg:inline">Light</span>
               </button>
               <button onClick={() => theme.set(true)} className={`flex items-center gap-1 rounded-xl px-2 py-1.5 transition ${theme.dark ? 'bg-slate-300 text-slate-900 shadow' : 'text-slate-500'}`} aria-label="Dark mode">
-                <Moon size={14} /> <span className="hidden lg:inline">Dark</span>
+                <IconMoon size={15} /> <span className="hidden lg:inline">Dark</span>
               </button>
             </div>
-            <div title={me.data?.email} className="brand-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-sm font-bold text-[#fff] shadow-lg shadow-violet-700/30">{initial}</div>
+            <div title={`${me.data?.name} · ${me.data?.email}`} className="brand-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-sm font-bold text-[#fff] shadow-lg shadow-violet-700/30">{initial}</div>
           </div>
         </header>
         <Routes>
@@ -213,8 +221,10 @@ function Shell() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
-      <Shell />
-    </BrowserRouter>
+    <IconContext.Provider value={{ weight: 'duotone', size: '1em' }}>
+      <BrowserRouter>
+        <Shell />
+      </BrowserRouter>
+    </IconContext.Provider>
   </StrictMode>,
 );

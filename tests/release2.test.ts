@@ -115,3 +115,12 @@ test('splitByPercent puts the rounding remainder in the biggest fund', () => {
   const parts = reports.splitByPercent(101, [{ id: 1, percent_bp: 4700 }, { id: 2, percent_bp: 5300 }]);
   assert.deepEqual(parts, [{ fund_id: 1, amount: 47 }, { fund_id: 2, amount: 54 }]);
 });
+
+test('activity log records the person by name', async () => {
+  const { makeCtx, one } = await import('../server/db.ts');
+  const db = freshDb();
+  const ctx = makeCtx(db, 'owner@test', '2027-02-10', 'Umair');
+  await setup.createAccount(ctx, { book: 'business', kind: 'money', name: 'Easypaisa' });
+  const row: any = await one(db, 'SELECT user_name, user_email FROM audit_log ORDER BY id DESC LIMIT 1');
+  assert.equal(row.user_name, 'Umair');
+});

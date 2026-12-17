@@ -1,3 +1,4 @@
+import { IconReports } from '../icons.tsx';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { fmtDate, money, waLink } from '../api.ts';
@@ -24,7 +25,7 @@ export default function Reports() {
   const q = `from=${range.from}&to=${range.to}`;
   const needsRange = tab === 'profit' || tab === 'accounts' || tab === 'personal';
   return (
-    <Page title="Reports">
+    <Page title="Reports" icon={<IconReports />} accent="rose">
       <div className="no-print mb-4 flex flex-wrap gap-2">
         {TABS.map(([k, label]) => (
           <Button key={k} kind={tab === k ? 'primary' : 'secondary'} onClick={() => setTab(k)}>{label}</Button>

@@ -23,15 +23,17 @@ export const notFound = (what: string) => new AppError(404, `${what} not found`)
 export interface Ctx {
   db: Db;
   user: string; // email of the signed-in user
+  userName: string; // their display name, written on every activity-log entry
   today: string; // YYYY-MM-DD in Asia/Karachi
   alloc: (table: string) => Promise<number>; // reserves ids within one request
 }
 
-export function makeCtx(db: Db, user: string, today: string): Ctx {
+export function makeCtx(db: Db, user: string, today: string, userName = user): Ctx {
   const next: Record<string, number> = {};
   return {
     db,
     user,
+    userName,
     today,
     alloc: async (table) => {
       if (next[table] === undefined) next[table] = await nextId(db, table);
@@ -61,8 +63,9 @@ export async function nextId(db: Db, table: string): Promise<number> {
 export function audit(ctx: Ctx, action: string, entity: string, entityId: number | null, before: unknown, after: unknown): Stmt {
   return stmt(
     ctx.db,
-    `INSERT INTO audit_log (user_email, action, entity, entity_id, before_json, after_json) VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO audit_log (user_email, user_name, action, entity, entity_id, before_json, after_json) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ctx.user,
+    ctx.userName,
     action,
     entity,
     entityId,

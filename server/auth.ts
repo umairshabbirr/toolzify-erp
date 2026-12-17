@@ -109,22 +109,22 @@ export function checkOrigin(req: Request): void {
 }
 
 /** Who is calling: a valid, unexpired session for an active user. */
-export async function identify(db: Db, req: Request, env: Env): Promise<{ email: string; role: string }> {
+export async function identify(db: Db, req: Request, env: Env): Promise<{ email: string; role: string; name: string }> {
   if (env.DEV_USER && !env.ACCESS_AUD) return ensureDevUser(db, env.DEV_USER.toLowerCase());
   const token = readCookie(req, COOKIE);
   if (!token) throw new AppError(401, 'Please sign in');
   const s = await one<{ user_email: string; expires_at: string }>(db, 'SELECT user_email, expires_at FROM sessions WHERE id = ?', await sha256(token));
   if (!s || s.expires_at < new Date().toISOString()) throw new AppError(401, 'Your session has ended. Please sign in again');
-  const u = await one<{ email: string; role: string; active: number }>(db, 'SELECT email, role, active FROM users WHERE email = ?', s.user_email);
+  const u = await one<{ email: string; role: string; active: number; display_name: string | null }>(db, 'SELECT email, role, active, display_name FROM users WHERE email = ?', s.user_email);
   if (!u || !u.active) throw new AppError(403, 'This account is disabled');
-  return { email: u.email, role: u.role };
+  return { email: u.email, role: u.role, name: u.display_name || u.email };
 }
 
 async function ensureDevUser(db: Db, email: string) {
-  const u = await one<{ email: string; role: string }>(db, 'SELECT email, role FROM users WHERE email = ?', email);
-  if (u) return u;
-  await db.batch([stmt(db, "INSERT INTO users (email, role) VALUES (?, 'owner')", email)]);
-  return { email, role: 'owner' };
+  const u = await one<{ email: string; role: string; display_name: string | null }>(db, 'SELECT email, role, display_name FROM users WHERE email = ?', email);
+  if (u) return { email: u.email, role: u.role, name: u.display_name || u.email };
+  await db.batch([stmt(db, "INSERT INTO users (email, role, display_name) VALUES (?, 'owner', 'Umair')", email)]);
+  return { email, role: 'owner', name: 'Umair' };
 }
 
 export async function authStatus(db: Db) {
@@ -158,7 +158,7 @@ export async function login(db: Db, req: Request, body: any): Promise<{ token: s
   await db.batch([
     logAttempt,
     stmt(db, 'INSERT INTO sessions (id, user_email, expires_at, ip, user_agent) VALUES (?, ?, ?, ?, ?)', await sha256(token), u!.email, expires, ip, (req.headers.get('User-Agent') ?? '').slice(0, 200)),
-    stmt(db, "INSERT INTO audit_log (user_email, action, entity, after_json) VALUES (?, 'login', 'session', ?)", u!.email, JSON.stringify({ ip })),
+    stmt(db, "INSERT INTO audit_log (user_email, user_name, action, entity, after_json) VALUES (?, (SELECT COALESCE(display_name, email) FROM users WHERE email = ?), 'login', 'session', ?)", u!.email, u!.email, JSON.stringify({ ip })),
     stmt(db, 'DELETE FROM sessions WHERE expires_at < ?', new Date().toISOString()),
     stmt(db, 'DELETE FROM login_attempts WHERE at < ?', minutesAgo(60 * 24 * 30)),
   ]);
@@ -192,9 +192,9 @@ export async function setupOwner(db: Db, req: Request, env: Env, body: any) {
   await db.batch([
     existing
       ? stmt(db, 'UPDATE users SET password_hash = ?, password_changed_at = ?, active = 1 WHERE email = ?', hash, now, email)
-      : stmt(db, "INSERT INTO users (email, role, password_hash, password_changed_at) VALUES (?, 'owner', ?, ?)", email, hash, now),
+      : stmt(db, "INSERT INTO users (email, role, display_name, password_hash, password_changed_at) VALUES (?, 'owner', 'Umair', ?, ?)", email, hash, now),
     stmt(db, 'DELETE FROM sessions WHERE user_email = ?', email), // signs out every old session
-    stmt(db, "INSERT INTO audit_log (user_email, action, entity, after_json) VALUES (?, 'set_password', 'user', ?)", email, JSON.stringify({ via: 'setup_code', ip })),
+    stmt(db, "INSERT INTO audit_log (user_email, user_name, action, entity, after_json) VALUES (?, (SELECT COALESCE(display_name, email) FROM users WHERE email = ?), 'set_password', 'user', ?)", email, email, JSON.stringify({ via: 'setup_code', ip })),
   ]);
 }
 
@@ -204,8 +204,17 @@ export async function changePassword(db: Db, email: string, body: any) {
   const hash = await hashPassword(checkPasswordStrength(body?.new_password));
   await db.batch([
     stmt(db, 'UPDATE users SET password_hash = ?, password_changed_at = ? WHERE email = ?', hash, new Date().toISOString(), email),
-    stmt(db, "INSERT INTO audit_log (user_email, action, entity, after_json) VALUES (?, 'set_password', 'user', ?)", email, JSON.stringify({ via: 'change' })),
+    stmt(db, "INSERT INTO audit_log (user_email, user_name, action, entity, after_json) VALUES (?, (SELECT COALESCE(display_name, email) FROM users WHERE email = ?), 'set_password', 'user', ?)", email, email, JSON.stringify({ via: 'change' })),
   ]);
 }
 
 
+
+export async function setDisplayName(db: Db, email: string, name: unknown) {
+  const n = typeof name === 'string' ? name.trim() : '';
+  if (!n || n.length > 40) throw new AppError(400, 'Enter a name up to 40 characters');
+  await db.batch([
+    stmt(db, 'UPDATE users SET display_name = ? WHERE email = ?', n, email),
+    stmt(db, "INSERT INTO audit_log (user_email, user_name, action, entity, after_json) VALUES (?, ?, 'update', 'user', ?)", email, n, JSON.stringify({ display_name: n })),
+  ]);
+}

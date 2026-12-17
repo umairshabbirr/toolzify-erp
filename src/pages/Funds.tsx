@@ -1,3 +1,4 @@
+import { IconFunds } from '../icons.tsx';
 import { useState } from 'react';
 import { api, fmtDate, money, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Stat, Table, useAction, useApi } from '../ui.tsx';
@@ -17,7 +18,7 @@ export default function Funds() {
   const active = (s?.funds ?? []).filter((f: any) => !f.archived_at);
   return (
     <Page
-      title="Personal funds"
+      title="Personal funds" icon={<IconFunds />} accent="amber"
       actions={
         <>
           <Button onClick={() => setSplit(true)}>Split money into funds</Button>

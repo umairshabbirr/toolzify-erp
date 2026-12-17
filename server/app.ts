@@ -31,7 +31,7 @@ app.use('*', async (c, next) => {
   if (PUBLIC.has(c.req.path)) return next();
   const db = c.env.DB as unknown as Db;
   const user = await auth.identify(db, c.req.raw, c.env);
-  c.set('ctx', makeCtx(db, user.email, karachiToday()));
+  c.set('ctx', makeCtx(db, user.email, karachiToday(), user.name));
   c.set('role', user.role);
   if (c.req.method !== 'GET' && user.role === 'viewer') throw new AppError(403, 'Viewers cannot make changes');
   await next();
@@ -69,7 +69,11 @@ app.post('/auth/password', async (c) => {
   return c.json({ ok: true });
 });
 
-app.get('/me', (c) => c.json({ email: c.get('ctx').user, role: c.get('role'), today: c.get('ctx').today }));
+app.get('/me', (c) => c.json({ email: c.get('ctx').user, name: c.get('ctx').userName, role: c.get('role'), today: c.get('ctx').today }));
+app.put('/me', async (c) => {
+  await auth.setDisplayName(dbOf(c), c.get('ctx').user, (await body(c)).name);
+  return c.json({ ok: true });
+});
 
 // Setup
 app.get('/settings', async (c) => c.json(await setup.getSettings(c.get('ctx'))));

@@ -1,3 +1,4 @@
+import { IconSetup } from '../icons.tsx';
 import { useState } from 'react';
 import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Table, Textarea, useAction, useApi } from '../ui.tsx';
@@ -12,7 +13,7 @@ export default function Setup() {
   const editable = (accounts.data ?? []).filter((a) => !a.system_key);
 
   return (
-    <Page title="Setup">
+    <Page title="Setup" icon={<IconSetup />} accent="violet">
       <Alert>{accounts.error}</Alert>
       <OpeningBalances accounts={accounts.data ?? []} onDone={accounts.reload} />
 
@@ -63,6 +64,7 @@ export default function Setup() {
         <Funds />
         <Settings />
         <MonthLock />
+        <Profile />
         <ChangePassword />
       </div>
 
@@ -279,6 +281,32 @@ function Settings() {
             }
           >
             Save settings
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function Profile() {
+  const me = useApi<{ name: string; email: string }>('/me');
+  const act = useAction();
+  const [name, setName] = useState<string | null>(null);
+  const [ok, setOk] = useState('');
+  return (
+    <Card title="Your profile">
+      <Alert>{act.error}</Alert>
+      <Alert tone="good">{ok}</Alert>
+      <div className="grid gap-3">
+        <Field label="Your name" hint="Shown in the greeting and on every activity log entry">
+          <Input value={name ?? me.data?.name ?? ''} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="Sign-in email">
+          <Input value={me.data?.email ?? ''} disabled />
+        </Field>
+        <div className="flex justify-end">
+          <Button disabled={act.busy || name === null} onClick={() => act.run(async () => { await api('/me', { method: 'PUT', body: { name } }); setOk('Saved. Refresh to see it in the greeting.'); setName(null); me.reload(); })}>
+            Save name
           </Button>
         </div>
       </div>

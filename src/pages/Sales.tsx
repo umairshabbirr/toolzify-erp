@@ -1,3 +1,4 @@
+import { IconSales } from '../icons.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
@@ -9,7 +10,7 @@ export function SalesList() {
   const { data, error } = useApi<any[]>(`/sales${status ? `?status=${encodeURIComponent(status)}` : ''}`, [status]);
   return (
     <Page
-      title="Sales"
+      title="Sales" icon={<IconSales />} accent="indigo"
       actions={
         <Link to="/sales/new" className="brand-gradient inline-flex items-center rounded-2xl px-4 py-2 text-sm font-semibold text-[#fff] shadow-lg shadow-violet-700/25 transition hover:-translate-y-0.5">
           New sale

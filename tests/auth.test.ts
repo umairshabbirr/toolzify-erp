@@ -22,7 +22,7 @@ test('password login: setup code, lockout, session cookie, logout', async () => 
   await db.prepare("UPDATE login_attempts SET at = '2000-01-01 00:00:00'").run();
   const { token } = await auth.login(db, req(), { email: 'OWNER@example.com', password: 'longpassword1' });
   const cookie = `${auth.COOKIE}=${token}`;
-  assert.deepEqual(await auth.identify(db, req(cookie), env as any), { email: 'owner@example.com', role: 'owner' });
+  assert.deepEqual(await auth.identify(db, req(cookie), env as any), { email: 'owner@example.com', role: 'owner', name: 'Umair' });
   assert.match(auth.sessionCookie(token, req()), /HttpOnly; SameSite=Strict; .*Secure/);
   const stored = (await db.prepare('SELECT id FROM sessions').all()).results;
   assert.notEqual(stored[0].id, token, 'raw token is never stored');

@@ -1,3 +1,4 @@
+import { IconCustomers } from '../icons.tsx';
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, fmtDate, money, toMinor } from '../api.ts';
@@ -12,7 +13,7 @@ export function CustomersList() {
   const list = useApi<any[]>(`/customers?q=${encodeURIComponent(q)}${owing ? '&owing=1' : ''}`, [q, owing]);
   const [open, setOpen] = useState(false);
   return (
-    <Page title="Customers" actions={<Button onClick={() => setOpen(true)}>New customer</Button>}>
+    <Page title="Customers" icon={<IconCustomers />} accent="sky" actions={<Button onClick={() => setOpen(true)}>New customer</Button>}>
       <Alert>{list.error}</Alert>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Input className="max-w-sm" placeholder="Search name, SH number, phone, email" value={q} onChange={(e) => setQ(e.target.value)} />

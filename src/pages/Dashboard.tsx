@@ -1,6 +1,7 @@
+import { IconDashboard } from '../icons.tsx';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, CalendarClock, HandCoins, Landmark, PiggyBank, Receipt, TrendingUp, Wallet } from 'lucide-react';
+import { IconArrowRight as ArrowRight, IconBank as Landmark, IconCard as Banknote, IconFunds as PiggyBank, IconHandCoins as HandCoins, IconIn as ArrowDownLeft, IconMoney as Wallet, IconOut as ArrowUpRight, IconReceipt as Receipt, IconRenewals as CalendarClock, IconTrend as TrendingUp } from '../icons.tsx';
 import { fmtDate, money } from '../api.ts';
 import { Alert, Badge, Card, Page, Skeleton, Stat, statusTone, useApi, useCountUp } from '../ui.tsx';
 
@@ -23,12 +24,12 @@ export default function Dashboard() {
 
   return (
     <Page
-      title="Dashboard"
+      title="Dashboard" icon={<IconDashboard />} accent="violet"
       subtitle={d ? `Overview for ${new Date(d.today + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}` : ' '}
       actions={
         <>
           <Link to="/money" className="glass inline-flex items-center gap-1.5 rounded-2xl px-4 py-2 text-sm font-semibold text-slate-800 transition hover:-translate-y-0.5">
-            <Wallet size={16} /> Record money
+            <Wallet size={18} /> Record money
           </Link>
         </>
       }
@@ -44,15 +45,16 @@ export default function Dashboard() {
             </Alert>
           )}
           <div className="stagger grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Stat label="Business money" value={<Money v={d.business_money} />} hint="All business accounts" icon={<Landmark size={18} />} />
-            <Stat label="Personal money" value={<Money v={d.personal_money} />} hint="All personal accounts" icon={<Wallet size={18} />} />
-            <Stat label="Customers owe" value={<Money v={d.receivables} />} hint={`${d.unpaid_sales} unpaid or part-paid sales`} tone={d.receivables > 0 ? 'warn' : 'default'} icon={<HandCoins size={18} />} />
+            <Stat label="Business money" value={<Money v={d.business_money} />} hint="All business accounts" icon={<Landmark />} accent="violet" />
+            <Stat label="Personal money" value={<Money v={d.personal_money} />} hint="All personal accounts" icon={<Wallet />} accent="fuchsia" />
+            <Stat label="Customers owe" value={<Money v={d.receivables} />} hint={`${d.unpaid_sales} unpaid or part-paid sales`} tone={d.receivables > 0 ? 'warn' : 'default'} icon={<HandCoins />} accent="amber" />
             <Stat
               label="Renewals due (7 days)"
               value={d.renewals_due_7}
               hint={<Link to="/renewals" className="hover:underline">{d.renewals_overdue} overdue · open board →</Link>}
               tone={d.renewals_overdue > 0 ? 'bad' : d.renewals_due_7 > 0 ? 'warn' : 'default'}
-              icon={<CalendarClock size={18} />}
+              icon={<CalendarClock />}
+              accent="rose"
             />
           </div>
 
@@ -64,15 +66,15 @@ export default function Dashboard() {
                   Sales and business costs <span className="text-xs font-normal text-slate-500">last 12 months</span>
                 </span>
               }
-              actions={<Link to="/reports" className="inline-flex items-center gap-1 text-xs font-semibold text-violet-700 hover:underline">Full report <ArrowRight size={12} /></Link>}
+              actions={<Link to="/reports" className="inline-flex items-center gap-1 text-xs font-semibold text-violet-700 hover:underline">Full report <ArrowRight size={13} /></Link>}
             >
               {trend.data ? <TrendChart rows={trend.data} /> : <Skeleton className="h-56" />}
             </Card>
             <Card className="animate-rise" title="This month">
               <div className="space-y-3">
-                <MonthRow icon={<TrendingUp size={16} />} label="Sales" sub={`${d.month_sales_count} sales, paid or not`} value={d.month_sales} />
-                <MonthRow icon={<ArrowDownLeft size={16} />} label="Money received" sub="Customer payments" value={d.month_received} tone="good" />
-                <MonthRow icon={<Receipt size={16} />} label="Business expenses" value={d.month_business_expenses} />
+                <MonthRow icon={<TrendingUp size={18} />} label="Sales" sub={`${d.month_sales_count} sales, paid or not`} value={d.month_sales} />
+                <MonthRow icon={<ArrowDownLeft size={18} />} label="Money received" sub="Customer payments" value={d.month_received} tone="good" />
+                <MonthRow icon={<Receipt size={18} />} label="Business expenses" value={d.month_business_expenses} />
                 <div className="brand-gradient rounded-2xl p-4 text-[#fff] shadow-lg shadow-violet-700/25">
                   <div className="text-xs font-medium text-[#ffffffb3]">Profit (sales − expenses)</div>
                   <div className="mt-1 text-2xl font-bold"><Money v={d.month_profit} /></div>
@@ -109,7 +111,7 @@ export default function Dashboard() {
                   {d.accounts.map((a: any) => (
                     <li key={a.id} className="flex items-center gap-3 rounded-2xl p-2 transition hover:bg-violet-50/60">
                       <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${a.book === 'business' ? 'bg-violet-100 text-violet-800' : 'bg-sky-100 text-sky-800'}`}>
-                        <Banknote size={16} />
+                        <Banknote size={18} />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-semibold text-slate-900">{a.name}</div>
@@ -139,7 +141,7 @@ export default function Dashboard() {
                   return (
                     <li key={e.id} className={`flex items-center gap-3 py-2.5 ${e.voided_by ? 'opacity-50' : ''}`}>
                       <div className={`flex h-8 w-8 items-center justify-center rounded-xl ${inflow ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                        {inflow ? <ArrowDownLeft size={15} /> : <ArrowUpRight size={15} />}
+                        {inflow ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className={`truncate text-sm font-medium text-slate-900 ${e.voided_by ? 'line-through' : ''}`}>{e.memo ?? TYPE_LABEL[e.type]}</div>
@@ -251,7 +253,7 @@ function FundBars({ data }: { data: any }) {
         {active.map((f: any) => (
           <li key={f.id}>
             <div className="mb-1 flex justify-between text-xs">
-              <span className="font-medium text-slate-700"><PiggyBank size={12} className="mr-1 inline" />{f.name}</span>
+              <span className="font-medium text-slate-700"><PiggyBank size={13} className="mr-1 inline" />{f.name}</span>
               <span className={`font-semibold ${f.balance < 0 ? 'text-rose-700' : 'text-slate-900'}`}>{money(f.balance)}</span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-slate-100">
