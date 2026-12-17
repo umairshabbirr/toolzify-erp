@@ -151,3 +151,21 @@ test('customer import: keeps IDs as written, merges exact twins, flags clashes, 
   const r = (await catalog.listCustomers(ctx)) as any[];
   assert.equal(r.find((c) => c.code === 'SH01').phone, '923237888243');
 });
+
+test('shared-account cost recovery is opt-in per product', async () => {
+  const db = freshDb();
+  const ctx = ctxFor(db, '2027-01-05');
+  const priv = await catalog.createProduct(ctx, { name: 'Netflix private', type: 'subscription', duration_value: 1, duration_unit: 'month', default_price: 150000 });
+  assert.equal(priv.shared_account, 0);
+  assert.equal(priv.seats_per_account, null);
+  await assert.rejects(catalog.createProduct(ctx, { name: 'Shared GPT', type: 'subscription', duration_value: 1, duration_unit: 'month', shared_account: true }), /Customers per account/);
+  const shared = await catalog.createProduct(ctx, { name: 'Shared GPT', type: 'subscription', duration_value: 1, duration_unit: 'month', shared_account: true, seats_per_account: 5, account_cost: 600000 });
+  assert.equal(shared.shared_account, 1);
+  assert.equal(shared.seats_per_account, 5);
+  // Editing other fields keeps the setting; switching it off clears the numbers.
+  const kept = await catalog.updateProduct(ctx, shared.id, { default_price: 140000 });
+  assert.equal(kept.seats_per_account, 5);
+  const off = await catalog.updateProduct(ctx, shared.id, { shared_account: false });
+  assert.equal(off.shared_account, 0);
+  assert.equal(off.account_cost, null);
+});

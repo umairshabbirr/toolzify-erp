@@ -236,7 +236,17 @@ function productFields(body: any, before?: any) {
     default_price: int(pick('default_price') ?? 0, 'Default price', { min: 0 }),
     default_cost: int(pick('default_cost') ?? 0, 'Default cost', { min: 0 }),
     description: str(pick('description'), 'Description', { max: 1000 }),
+    shared_account: pick('shared_account') ? 1 : 0,
+    seats_per_account: null as number | null,
+    account_cost: null as number | null,
   };
+  // Cost recovery is opt-in: only products where one bought account is shared by several customers.
+  if (f.shared_account) {
+    f.seats_per_account = int(pick('seats_per_account'), 'Customers per account', { min: 2 });
+    if (f.seats_per_account > 100) throw bad('Customers per account must be 100 or fewer');
+    const ac = pick('account_cost');
+    f.account_cost = ac === null || ac === undefined || ac === '' ? null : int(ac, 'Cost of one account', { min: 0 });
+  }
   return f;
 }
 
@@ -247,8 +257,8 @@ export async function createProduct(ctx: Ctx, body: any) {
   await ctx.db.batch([
     stmt(
       ctx.db,
-      'INSERT INTO products (id, name, category, type, duration_value, duration_unit, default_price, default_cost, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, f.name, f.category, f.type, f.duration_value, f.duration_unit, f.default_price, f.default_cost, f.description,
+      'INSERT INTO products (id, name, category, type, duration_value, duration_unit, default_price, default_cost, description, shared_account, seats_per_account, account_cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, f.name, f.category, f.type, f.duration_value, f.duration_unit, f.default_price, f.default_cost, f.description, f.shared_account, f.seats_per_account, f.account_cost,
     ),
     audit(ctx, 'create', 'product', id, null, f),
   ]);
@@ -266,8 +276,8 @@ export async function updateProduct(ctx: Ctx, id: number, body: any) {
   await ctx.db.batch([
     stmt(
       ctx.db,
-      'UPDATE products SET name = ?, category = ?, type = ?, duration_value = ?, duration_unit = ?, default_price = ?, default_cost = ?, description = ?, archived_at = ? WHERE id = ?',
-      f.name, f.category, f.type, f.duration_value, f.duration_unit, f.default_price, f.default_cost, f.description, archived_at, id,
+      'UPDATE products SET name = ?, category = ?, type = ?, duration_value = ?, duration_unit = ?, default_price = ?, default_cost = ?, description = ?, shared_account = ?, seats_per_account = ?, account_cost = ?, archived_at = ? WHERE id = ?',
+      f.name, f.category, f.type, f.duration_value, f.duration_unit, f.default_price, f.default_cost, f.description, f.shared_account, f.seats_per_account, f.account_cost, archived_at, id,
     ),
     audit(ctx, 'update', 'product', id, before, { ...f, archived_at }),
   ]);

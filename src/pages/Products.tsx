@@ -1,4 +1,4 @@
-import { IconProducts } from '../icons.tsx';
+import { IconCustomers as IconUsers, IconProducts } from '../icons.tsx';
 import { useState } from 'react';
 import { api, money, plain, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Table, Textarea, useAction, useApi } from '../ui.tsx';
@@ -19,11 +19,16 @@ export default function Products() {
             <tr key={p.id} className={p.archived_at ? 'text-slate-400' : ''}>
               <td className="px-2 py-2 font-medium">
                 {p.name} {p.archived_at && <Badge>archived</Badge>}
+                {!!p.shared_account && (
+                  <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-700" title="Cost recovery is tracked for this product">
+                    <IconUsers size={12} /> Shared · {p.seats_per_account} per account
+                  </span>
+                )}
               </td>
               <td className="px-2 py-2">{p.category}</td>
               <td className="px-2 py-2">{p.type === 'subscription' ? `${p.duration_value} ${p.duration_unit}${p.duration_value > 1 ? 's' : ''}` : 'One-time'}</td>
               <td className="px-2 py-2">{money(p.default_price)}</td>
-              <td className="px-2 py-2">{money(p.default_cost)}</td>
+              <td className="px-2 py-2">{p.shared_account && p.account_cost != null ? <>{money(p.account_cost)} <span className="text-xs text-slate-500">per account</span></> : money(p.default_cost)}</td>
               <td className="px-2 py-2 text-right">
                 <Button kind="ghost" onClick={() => setEdit(p)}>Edit</Button>
               </td>
@@ -49,7 +54,10 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
     default_price: product.default_price != null ? plain(product.default_price) : '',
     default_cost: product.default_cost != null ? plain(product.default_cost) : '',
     description: product.description ?? '',
+    seats_per_account: product.seats_per_account != null ? String(product.seats_per_account) : '',
+    account_cost: product.account_cost != null ? plain(product.account_cost) : '',
   });
+  const [shared, setShared] = useState(!!product.shared_account);
   const set = (k: string) => (e: any) => setF((x) => ({ ...x, [k]: e.target.value }));
   const save = (extra: Record<string, unknown> = {}) =>
     act.run(async () => {
@@ -58,8 +66,12 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
         duration_value: f.type === 'subscription' ? Number(f.duration_value) : null,
         default_price: f.default_price ? toMinor(f.default_price) : 0,
         default_cost: f.default_cost ? toMinor(f.default_cost) : 0,
+        shared_account: shared,
+        seats_per_account: shared ? Number(f.seats_per_account) || f.seats_per_account : null,
+        account_cost: shared && f.account_cost ? toMinor(f.account_cost) : null,
         ...extra,
       };
+      if (shared && Number.isNaN(body.account_cost)) throw new Error('Check the cost of one account');
       if (isNaN(body.default_price) || isNaN(body.default_cost)) throw new Error('Check the price and cost');
       await api(isNew ? '/products' : `/products/${product.id}`, { method: isNew ? 'POST' : 'PUT', body });
       onDone();
@@ -104,6 +116,14 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
             <Input inputMode="decimal" value={f.default_cost} onChange={set('default_cost')} />
           </Field>
         </div>
+        <SharedAccount
+          on={shared}
+          setOn={setShared}
+          seats={f.seats_per_account}
+          accountCost={f.account_cost}
+          price={f.default_price}
+          set={set}
+        />
         <Field label="Notes (optional)">
           <Textarea value={f.description} onChange={set('description')} />
         </Field>
@@ -122,5 +142,53 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** Opt-in cost recovery: only for products where one bought account is split between several customers. */
+function SharedAccount({ on, setOn, seats, accountCost, price, set }: { on: boolean; setOn: (v: boolean) => void; seats: string; accountCost: string; price: string; set: (k: string) => (e: any) => void }) {
+  const n = Number(seats);
+  const cost = accountCost ? toMinor(accountCost) : NaN;
+  const p = price ? toMinor(price) : NaN;
+  const ok = n >= 2 && !isNaN(cost);
+  const breakEven = ok ? Math.ceil(cost / n) : null;
+  const seatsToRecover = ok && p > 0 ? Math.ceil(cost / p) : null;
+  return (
+    <div className={`rounded-2xl border p-4 transition ${on ? 'border-violet-300/70 bg-violet-500/[0.05]' : 'border-slate-200/70'}`}>
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-slate-900">Shared account</div>
+          <div className="mt-0.5 text-xs text-slate-500">Turn on if you buy one account and sell access to several customers, like a shared Netflix or ChatGPT. Tracks when the account's cost is recovered. Leave off for private accounts.</div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label="Shared account"
+          onClick={() => setOn(!on)}
+          className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition ${on ? 'brand-gradient' : 'bg-slate-300'}`}
+        >
+          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-[#fff] shadow transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+        </button>
+      </div>
+      {on && (
+        <div className="mt-4 grid animate-pop gap-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Customers per account">
+              <Input type="number" min={2} max={100} value={seats} onChange={set('seats_per_account')} placeholder="e.g. 5" />
+            </Field>
+            <Field label="Cost of one account (Rs)" hint="What you pay for the whole account">
+              <Input inputMode="decimal" value={accountCost} onChange={set('account_cost')} placeholder="e.g. 3000" />
+            </Field>
+          </div>
+          {breakEven !== null && (
+            <p className="text-xs text-slate-600">
+              Break-even is {money(breakEven)} per customer.
+              {seatsToRecover !== null && <> At your default price, the cost is recovered after {seatsToRecover} of {n} customer{seatsToRecover === 1 ? '' : 's'}{seatsToRecover > n ? ', which is more customers than the account holds' : ''}.</>}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
