@@ -26,7 +26,7 @@ export default function Products() {
                 )}
               </td>
               <td className="px-2 py-2">{p.category}</td>
-              <td className="px-2 py-2">{p.type === 'subscription' ? `${p.duration_value} ${p.duration_unit}${p.duration_value > 1 ? 's' : ''}` : 'One-time'}</td>
+              <td className="px-2 py-2">{p.type === 'subscription' ? `${p.duration_value} ${p.duration_unit}${p.duration_value > 1 ? 's' : ''}` : 'No expiry'}</td>
               <td className="px-2 py-2">{money(p.default_price)}</td>
               <td className="px-2 py-2">{p.shared_account && p.account_cost != null ? <>{money(p.account_cost)} <span className="text-xs text-slate-500">per account</span></> : money(p.default_cost)}</td>
               <td className="px-2 py-2 text-right">
@@ -88,8 +88,8 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
           </Field>
           <Field label="Type">
             <Select value={f.type} onChange={set('type')}>
-              <option value="subscription">Subscription</option>
-              <option value="one_time">One-time</option>
+              <option value="subscription">Has Expiry</option>
+              <option value="one_time">One-time Purchase (No Expiry)</option>
             </Select>
           </Field>
         </div>
