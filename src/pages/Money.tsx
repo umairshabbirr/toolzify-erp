@@ -75,6 +75,8 @@ export default function Money() {
         ))}
       </div>
 
+      <UsdCard />
+
       <Card title="Recent entries">
         <Table head={['Date', 'What', 'Lines', '']} empty="No entries yet">
           {(entries.data ?? []).map((e) => (
@@ -116,8 +118,10 @@ export default function Money() {
 function MoneyForm({ mode, accounts, onClose, onDone }: { mode: Mode; accounts: any[]; onClose: () => void; onDone: () => void }) {
   const funds = useApi<any[]>('/funds');
   const me = useApi<{ today: string }>('/me');
+  const val = useApi<any>('/fx-rates/valuation');
   const act = useAction();
   const [f, setF] = useState<Record<string, string>>({ book: 'business' });
+  const latestRate = val.data?.latest ? String(val.data.latest.rate / 10000) : '';
   const set = (k: string) => (e: any) => setF((x) => ({ ...x, [k]: e.target.value }));
   const moneyAccs = accounts.filter((a) => a.kind === 'money');
   const byId = (id: string) => accounts.find((a) => String(a.id) === id);
@@ -142,13 +146,13 @@ function MoneyForm({ mode, accounts, onClose, onDone }: { mode: Mode; accounts: 
       if (two) {
         const body: any = { from_account_id: Number(f.from), to_account_id: Number(f.to), amount_from: toMinor(f.amount ?? ''), date, memo };
         if (f.amount_to) body.amount_to = toMinor(f.amount_to);
-        if (usdFrom) body.fx_rate = toRate(f.rate ?? '');
+        if (usdFrom) body.fx_rate = toRate(f.rate || latestRate);
         if (isNaN(body.amount_from)) throw new Error('Enter the amount sent');
         const path = mode === 'transfer' ? '/transfers' : mode === 'withdrawal' ? '/owner-withdrawals' : '/owner-capital';
         await api(path, { body });
       } else {
         const body: any = { account_id: Number(f.account), category_id: Number(f.category), amount: toMinor(f.amount ?? ''), date, memo };
-        if (acc?.currency === 'USD') body.fx_rate = toRate(f.rate ?? '');
+        if (acc?.currency === 'USD') body.fx_rate = toRate(f.rate || latestRate);
         if (mode === 'expense' && f.fund) body.fund_id = Number(f.fund);
         if (isNaN(body.amount)) throw new Error('Enter the amount');
         await api(mode === 'expense' ? '/expenses' : '/income', { body });
@@ -196,7 +200,7 @@ function MoneyForm({ mode, accounts, onClose, onDone }: { mode: Mode; accounts: 
             </div>
             {usdFrom && (
               <Field label="Rate today (PKR per 1 USD)">
-                <Input inputMode="decimal" value={f.rate ?? ''} onChange={set('rate')} />
+                <Input inputMode="decimal" value={f.rate ?? latestRate} onChange={set('rate')} />
               </Field>
             )}
             {!cross && <p className="text-xs text-slate-500">If less arrives than was sent, the difference is saved as a transfer charge.</p>}
@@ -223,7 +227,7 @@ function MoneyForm({ mode, accounts, onClose, onDone }: { mode: Mode; accounts: 
               </Field>
               {acc?.currency === 'USD' && (
                 <Field label="Rate (PKR per 1 USD)">
-                  <Input inputMode="decimal" value={f.rate ?? ''} onChange={set('rate')} />
+                  <Input inputMode="decimal" value={f.rate ?? latestRate} onChange={set('rate')} />
                 </Field>
               )}
             </div>
@@ -273,5 +277,46 @@ function VoidEntry({ entry, onClose, onDone }: { entry: any; onClose: () => void
         </Button>
       </div>
     </Modal>
+  );
+}
+
+function UsdCard() {
+  const val = useApi<any>('/fx-rates/valuation');
+  const act = useAction();
+  const [rate, setRate] = useState('');
+  const d = val.data;
+  if (d && !d.accounts.length) return null;
+  return (
+    <Card title="USD accounts" className="mb-5">
+      <Alert>{act.error || val.error}</Alert>
+      <div className="mb-3 flex flex-wrap items-end gap-3">
+        <div className="text-sm text-slate-600">
+          Latest rate: {d?.latest ? <b>Rs {(d.latest.rate / 10000).toLocaleString('en-PK')} per $1</b> : 'none yet'}
+          {d?.latest && <span className="text-slate-400"> ({fmtDate(d.latest.date)})</span>}
+        </div>
+        <Field label="Today's rate (PKR per 1 USD)" className="w-48">
+          <Input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
+        </Field>
+        <Button
+          kind="secondary"
+          disabled={act.busy || !rate}
+          onClick={() => act.run(async () => { await api('/fx-rates', { body: { rate: toRate(rate) } }); setRate(''); val.reload(); })}
+        >
+          Save rate
+        </Button>
+      </div>
+      <Table head={['Account', 'USD', 'Recorded PKR value', 'Worth today', 'Difference']}>
+        {(d?.accounts ?? []).map((a: any) => (
+          <tr key={a.id}>
+            <td className="px-2 py-2">{a.name}</td>
+            <td className="px-2 py-2">{money(a.usd, 'USD')}</td>
+            <td className="px-2 py-2">{money(a.book_pkr)}</td>
+            <td className="px-2 py-2">{a.value_now === null ? '—' : money(a.value_now)}</td>
+            <td className={`px-2 py-2 ${a.difference > 0 ? 'text-emerald-700' : a.difference < 0 ? 'text-rose-700' : ''}`}>{a.difference === null ? '—' : money(a.difference)}</td>
+          </tr>
+        ))}
+      </Table>
+      <p className="mt-2 text-xs text-slate-500">The difference is a gain or loss on paper only. It becomes real when you exchange the USD, and the exchange records it.</p>
+    </Card>
   );
 }

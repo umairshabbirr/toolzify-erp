@@ -62,6 +62,7 @@ export default function Setup() {
       <div className="mt-6 grid gap-4 md:grid-cols-2">
         <Funds />
         <Settings />
+        <MonthLock />
         <ChangePassword />
       </div>
 
@@ -232,7 +233,7 @@ function Funds() {
         ))}
       </ul>
       <p className="mt-2 text-xs text-slate-500">
-        Total {(total / 100).toFixed(0)}%. You can tag personal expenses with a fund now. Editing funds and allocating money to them arrive in Release 2 (mid-January).
+        Total {(total / 100).toFixed(0)}%. Edit funds and split money into them on the <a className="text-violet-700 underline" href="/funds">Funds</a> page.
       </p>
     </Card>
   );
@@ -324,6 +325,50 @@ function ChangePassword() {
           </Button>
         </div>
       </div>
+    </Card>
+  );
+}
+
+function MonthLock() {
+  const s = useApi<Record<string, string>>('/settings');
+  const me = useApi<{ today: string }>('/me');
+  const act = useAction();
+  const [reason, setReason] = useState('');
+  const locked = s.data?.locked_through ?? '';
+  const today = me.data?.today ?? '';
+  const prevMonth = today ? new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7) : '';
+  const lockedMonth = locked.slice(0, 7);
+  const goLive = (s.data?.go_live_date ?? '').slice(0, 7);
+  const canClose = prevMonth && prevMonth >= goLive && prevMonth > lockedMonth;
+  const nextToClose = lockedMonth
+    ? new Date(Date.UTC(Number(lockedMonth.slice(0, 4)), Number(lockedMonth.slice(5, 7)), 1)).toISOString().slice(0, 7)
+    : goLive;
+  const before = lockedMonth ? new Date(Date.UTC(Number(lockedMonth.slice(0, 4)), Number(lockedMonth.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7) : '';
+  return (
+    <Card title="Close a month">
+      <Alert>{act.error || s.error}</Alert>
+      <p className="mb-3 text-sm text-slate-600">
+        {locked ? <>Closed up to <b>{fmtDate(locked)}</b>. Nothing can be recorded on or before that date.</> : 'No month is closed yet.'} Close a month after you've checked its numbers.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {canClose && (
+          <Button onClick={() => act.run(async () => { await api('/month-lock', { body: { month: nextToClose <= prevMonth ? nextToClose : prevMonth } }); s.reload(); })}>
+            Close {new Date((nextToClose <= prevMonth ? nextToClose : prevMonth) + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
+          </Button>
+        )}
+      </div>
+      {locked && (
+        <div className="mt-4 grid gap-2">
+          <Field label="Reopen the last closed month: reason">
+            <Input value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+          <div>
+            <Button kind="danger" disabled={act.busy || !reason.trim()} onClick={() => act.run(async () => { await api('/month-lock', { body: { month: before >= goLive ? before : '', reason } }); setReason(''); s.reload(); })}>
+              Reopen {new Date(lockedMonth + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
+            </Button>
+          </div>
+        </div>
+      )}
     </Card>
   );
 }

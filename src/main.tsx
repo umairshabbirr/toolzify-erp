@@ -13,6 +13,8 @@ import Products from './pages/Products.tsx';
 import Setup from './pages/Setup.tsx';
 import Activity from './pages/Activity.tsx';
 import Receipt from './pages/Receipt.tsx';
+import Funds from './pages/Funds.tsx';
+import Reports from './pages/Reports.tsx';
 
 const NAV = [
   ['/', 'Dashboard'],
@@ -20,6 +22,8 @@ const NAV = [
   ['/sales', 'Sales'],
   ['/customers', 'Customers'],
   ['/money', 'Money'],
+  ['/funds', 'Funds'],
+  ['/reports', 'Reports'],
   ['/products', 'Products'],
   ['/setup', 'Setup'],
   ['/activity', 'Activity log'],
@@ -98,6 +102,8 @@ function Shell() {
           <Route path="/customers" element={<CustomersList />} />
           <Route path="/customers/:id" element={<CustomerDetail />} />
           <Route path="/money" element={<Money />} />
+          <Route path="/funds" element={<Funds />} />
+          <Route path="/reports" element={<Reports />} />
           <Route path="/products" element={<Products />} />
           <Route path="/setup" element={<Setup />} />
           <Route path="/activity" element={<Activity />} />

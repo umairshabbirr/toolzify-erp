@@ -6,6 +6,7 @@ import * as setup from './services/setup.ts';
 import * as catalog from './services/catalog.ts';
 import * as sales from './services/sales.ts';
 import * as money from './services/money.ts';
+import * as reports from './services/reports.ts';
 
 type Vars = { ctx: Ctx; role: string };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
@@ -78,6 +79,24 @@ app.post('/accounts', async (c) => c.json(await setup.createAccount(c.get('ctx')
 app.put('/accounts/:id', async (c) => c.json(await setup.updateAccount(c.get('ctx'), id(c), await body(c))));
 app.post('/opening-balances', async (c) => c.json(await setup.postOpeningBalances(c.get('ctx'), await body(c)), 201));
 app.get('/funds', async (c) => c.json(await setup.listFunds(c.get('ctx'))));
+app.get('/funds/summary', async (c) => c.json(await reports.fundSummary(c.get('ctx'))));
+app.put('/funds', async (c) => c.json(await reports.saveFunds(c.get('ctx'), await body(c))));
+app.get('/fund-allocations', async (c) => c.json(await reports.listAllocations(c.get('ctx'))));
+app.post('/fund-allocations', async (c) => c.json(await reports.allocate(c.get('ctx'), await body(c)), 201));
+app.post('/fund-allocations/:id/void', async (c) => c.json(await reports.voidAllocation(c.get('ctx'), id(c), await body(c))));
+app.get('/fx-rates', async (c) => c.json(await reports.listRates(c.get('ctx'))));
+app.post('/fx-rates', async (c) => c.json(await reports.addRate(c.get('ctx'), await body(c)), 201));
+app.get('/fx-rates/valuation', async (c) => c.json(await reports.usdValuation(c.get('ctx'))));
+app.post('/month-lock', async (c) => {
+  if (c.get('role') !== 'owner') throw new AppError(403, 'Only the owner can close or reopen months');
+  return c.json(await reports.setLock(c.get('ctx'), await body(c)));
+});
+const period = (c: any) => ({ from: c.req.query('from'), to: c.req.query('to') });
+app.get('/reports/profit', async (c) => c.json(await reports.profitReport(c.get('ctx'), period(c))));
+app.get('/reports/accounts', async (c) => c.json(await reports.accountFlows(c.get('ctx'), period(c))));
+app.get('/reports/personal', async (c) => c.json(await reports.personalSpending(c.get('ctx'), period(c))));
+app.get('/reports/receivables', async (c) => c.json(await reports.receivablesAging(c.get('ctx'))));
+app.get('/reports/trend', async (c) => c.json(await reports.monthlyTrend(c.get('ctx'))));
 app.get('/audit', async (c) => c.json(await setup.listAudit(c.get('ctx'))));
 app.get('/entries', async (c) =>
   c.json(await setup.listEntries(c.get('ctx'), { account_id: c.req.query('account_id') ? int(c.req.query('account_id'), 'account') : undefined, limit: c.req.query('limit') ? int(c.req.query('limit'), 'limit') : undefined })),

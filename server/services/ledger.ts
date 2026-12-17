@@ -59,6 +59,7 @@ export function pkrOf(account: Account, amount: number, fxRate?: number | null):
 /** Builds the statements for a balanced entry. Returns the new entry id and statements to batch. */
 export async function buildEntry(ctx: Ctx, input: EntryInput, entryId?: number): Promise<{ id: number; stmts: Stmt[] }> {
   if (!input.lines.length) throw bad('Entry has no lines');
+  await assertNotLocked(ctx, input.date);
   const id = entryId ?? (await ctx.alloc('journal_entries'));
   const totals: Record<string, number> = {};
   const stmts: Stmt[] = [
@@ -172,4 +173,10 @@ export async function assertOperatingDate(ctx: Ctx, d: string) {
   const goLive = await getSetting(ctx, 'go_live_date');
   if (goLive && d < goLive) throw bad(`Dates before ${goLive} are history and can't be recorded here`);
   if (d > addDuration(ctx.today, 1, 'day')) throw bad('Date is in the future');
+}
+
+/** Closed months can't take new entries (voids of old entries are dated today, so they still work). */
+export async function assertNotLocked(ctx: Ctx, d: string) {
+  const locked = await getSetting(ctx, 'locked_through');
+  if (locked && d <= locked) throw bad(`${d.slice(0, 7)} is closed. Entries must be dated after ${locked}`);
 }
