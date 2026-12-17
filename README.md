@@ -9,6 +9,7 @@ Pages (site), Pages Functions (API), D1 (database), Access (login).
 - Customers (IDs continue from SH203), products, sales with full or partial payments, digital receipts (PNG, print, WhatsApp).
 - Subscriptions and the renewal board (overdue, today, 3 days, 7 days). Nothing is ever marked renewed or paid automatically.
 - Money: transfers and exchanges (with charges), expenses (personal ones can be tagged with a fund), other income, owner withdrawals and owner capital.
+- Own email + password login with lockout and secure sessions.
 - Every change is in the activity log. Nothing is deleted; mistakes are voided with a reversing entry.
 - Nightly encrypted database backup.
 
@@ -29,14 +30,14 @@ Amounts are stored as whole paisa/cents. USD lines also store their PKR value at
    - `BACKUP_PASSPHRASE`: a long password you keep safe. Backups cannot be opened without it.
 3. **First deploy.** Actions → Deploy → Run workflow. It creates the `toolzify-erp` D1 database and Pages project, sets up the tables, and publishes the site.
 4. **Domain.** Workers & Pages → toolzify-erp → Custom domains → add `erp.toolzify.co`.
-5. **Login (Cloudflare Access).** Zero Trust → Access → Applications → Add → Self-hosted.
-   - Domains: `erp.toolzify.co`, `toolzify-erp.pages.dev` and `*.toolzify-erp.pages.dev`
-   - Policy: Allow, Include → Emails → `toolzifypk@gmail.com`
-   - After saving, copy the **Application Audience (AUD) tag**, and note your team domain (`https://<team>.cloudflareaccess.com`).
-6. **GitHub variables** (Settings → Secrets and variables → Actions → *Variables* tab):
-   `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`. Then run the Deploy workflow again.
+5. **Login.** Add a repository secret `SETUP_CODE` (at least 12 characters, keep it private) and run Deploy.
+   Open erp.toolzify.co: the first screen asks for the setup code, the owner email and a new password.
+   The same screen resets a forgotten password later.
 
-Until step 6 is done the API refuses every request, so the data is never exposed.
+Security: passwords are stored as PBKDF2-SHA256 hashes; 5 wrong tries lock that email for 15 minutes;
+sessions are random tokens (only their hash is stored) in an HttpOnly, Secure, SameSite=Strict cookie for 7 days;
+writes from other sites are refused. Cloudflare Access can still be added in front as an extra layer by setting
+`ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in wrangler.toml.
 
 ## Restoring a backup
 

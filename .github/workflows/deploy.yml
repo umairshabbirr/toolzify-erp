@@ -43,19 +43,21 @@ jobs:
           fi
           sed -i "s/REPLACE_WITH_D1_DATABASE_ID/$ID/" wrangler.toml
 
-      - name: Fill in Cloudflare Access settings
-        env:
-          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
-          ACCESS_AUD: ${{ vars.ACCESS_AUD }}
-        run: |
-          sed -i "s|^ACCESS_TEAM_DOMAIN = \"\"|ACCESS_TEAM_DOMAIN = \"$ACCESS_TEAM_DOMAIN\"|" wrangler.toml
-          sed -i "s|^ACCESS_AUD = \"\"|ACCESS_AUD = \"$ACCESS_AUD\"|" wrangler.toml
-          if [ -z "$ACCESS_AUD" ]; then echo "::warning::ACCESS_AUD is not set yet. The site will refuse every login until it is."; fi
-
       - name: Apply database migrations
         run: npx wrangler d1 migrations apply toolzify-erp --remote
 
-      - name: Deploy to Cloudflare Pages
+      - name: Create the Pages project (first run only)
+        run: npx wrangler pages project create toolzify-erp --production-branch main 2>/dev/null || true
+
+      - name: Store the setup code as a Cloudflare secret
+        env:
+          SETUP_CODE: ${{ secrets.SETUP_CODE }}
         run: |
-          npx wrangler pages project create toolzify-erp --production-branch main 2>/dev/null || true
-          npx wrangler pages deploy dist --project-name toolzify-erp --branch main
+          if [ -n "$SETUP_CODE" ]; then
+            printf '%s' "$SETUP_CODE" | npx wrangler pages secret put SETUP_CODE --project-name toolzify-erp
+          else
+            echo "::warning::No SETUP_CODE secret. You can't set or reset the owner password until you add one."
+          fi
+
+      - name: Deploy to Cloudflare Pages
+        run: npx wrangler pages deploy dist --project-name toolzify-erp --branch main

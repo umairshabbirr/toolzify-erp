@@ -1,5 +1,9 @@
 // Tiny API client. All amounts travel as integers (paisa / cents).
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(message: string, public status = 0) {
+    super(message);
+  }
+}
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(`/api${path}`, {
@@ -9,7 +13,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     credentials: 'same-origin',
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError((data as any).error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new ApiError((data as any).error ?? `Request failed (${res.status})`, res.status);
   return data as T;
 }
 

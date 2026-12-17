@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { AppError, int, karachiToday, makeCtx, type Ctx, type Db } from './db.ts';
-import { authorize, identify, type Env } from './auth.ts';
+import * as auth from './auth.ts';
+import type { Env } from './auth.ts';
 import * as setup from './services/setup.ts';
 import * as catalog from './services/catalog.ts';
 import * as sales from './services/sales.ts';
@@ -19,10 +20,16 @@ app.onError((err, c) => {
   return c.json({ error: 'Something went wrong. Nothing was saved.' }, 500);
 });
 
+// Public login endpoints (still behind Access if that's configured).
+const PUBLIC = new Set(['/api/auth/status', '/api/auth/login', '/api/auth/logout', '/api/auth/setup']);
+
 app.use('*', async (c, next) => {
-  const email = await identify(c.req.raw, c.env);
+  auth.checkOrigin(c.req.raw);
+  await auth.checkAccess(c.req.raw, c.env);
+  c.header('Cache-Control', 'no-store');
+  if (PUBLIC.has(c.req.path)) return next();
   const db = c.env.DB as unknown as Db;
-  const user = await authorize(db, email, c.env);
+  const user = await auth.identify(db, c.req.raw, c.env);
   c.set('ctx', makeCtx(db, user.email, karachiToday()));
   c.set('role', user.role);
   if (c.req.method !== 'GET' && user.role === 'viewer') throw new AppError(403, 'Viewers cannot make changes');
@@ -38,6 +45,28 @@ const body = async (c: any) => {
     throw new AppError(400, 'Request body must be JSON');
   }
 };
+
+const dbOf = (c: any) => c.env.DB as unknown as Db;
+app.get('/auth/status', async (c) => c.json(await auth.authStatus(dbOf(c))));
+app.post('/auth/login', async (c) => {
+  const r = await auth.login(dbOf(c), c.req.raw, await body(c));
+  c.header('Set-Cookie', auth.sessionCookie(r.token, c.req.raw));
+  return c.json({ email: r.email });
+});
+app.post('/auth/logout', async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  await auth.logout(dbOf(c), c.req.raw, !!(b as any).everywhere);
+  c.header('Set-Cookie', auth.clearCookie(c.req.raw));
+  return c.json({ ok: true });
+});
+app.post('/auth/setup', async (c) => {
+  await auth.setupOwner(dbOf(c), c.req.raw, c.env, await body(c));
+  return c.json({ ok: true });
+});
+app.post('/auth/password', async (c) => {
+  await auth.changePassword(dbOf(c), c.get('ctx').user, await body(c));
+  return c.json({ ok: true });
+});
 
 app.get('/me', (c) => c.json({ email: c.get('ctx').user, role: c.get('role'), today: c.get('ctx').today }));
 

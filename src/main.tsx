@@ -1,8 +1,9 @@
-import { StrictMode, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router';
 import './index.css';
-import { useApi } from './ui.tsx';
+import { api, ApiError } from './api.ts';
+import Login from './pages/Login.tsx';
 import Dashboard from './pages/Dashboard.tsx';
 import Renewals from './pages/Renewals.tsx';
 import { SalesList, NewSale, SaleDetail } from './pages/Sales.tsx';
@@ -25,9 +26,21 @@ const NAV = [
 ] as const;
 
 function Shell() {
-  const me = useApi<{ email: string; role: string; today: string }>('/me');
+  const [me, setMe] = useState<{ data: { email: string; role: string; today: string } | null; error: string | null; out: boolean; loading: boolean }>({ data: null, error: null, out: false, loading: true });
+  const check = useCallback(() => {
+    api('/me')
+      .then((data) => setMe({ data, error: null, out: false, loading: false }))
+      .catch((e: ApiError) => setMe({ data: null, error: e.message, out: e.status === 401, loading: false }));
+  }, []);
+  useEffect(check, [check]);
   const [open, setOpen] = useState(false);
   const loc = useLocation();
+  const signOut = async () => {
+    await api('/auth/logout', { body: {} }).catch(() => {});
+    setMe({ data: null, error: null, out: true, loading: false });
+  };
+  if (me.loading) return <div className="p-6 text-sm text-slate-500">Loading…</div>;
+  if (me.out) return <Login onSignedIn={check} />;
   if (loc.pathname.startsWith('/receipt/')) return <Routes><Route path="/receipt/:id" element={<Receipt />} /></Routes>;
   if (me.error) {
     return (
@@ -62,7 +75,10 @@ function Shell() {
             </NavLink>
           ))}
         </nav>
-        <div className="absolute bottom-0 w-full border-t border-slate-100 px-4 py-3 text-xs text-slate-500">{me.data?.email}</div>
+        <div className="absolute bottom-0 w-full border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
+          <div className="truncate">{me.data?.email}</div>
+          <button onClick={signOut} className="mt-1 font-medium text-violet-700 hover:underline">Sign out</button>
+        </div>
       </aside>
       {open && <div className="fixed inset-0 z-30 bg-slate-900/30 md:hidden" onClick={() => setOpen(false)} />}
       <main className="min-w-0 flex-1">

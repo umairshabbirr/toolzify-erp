@@ -62,6 +62,7 @@ export default function Setup() {
       <div className="mt-6 grid gap-4 md:grid-cols-2">
         <Funds />
         <Settings />
+        <ChangePassword />
       </div>
 
       {add && <AddAccount {...add} onClose={() => setAdd(null)} onDone={() => { setAdd(null); accounts.reload(); }} />}
@@ -277,6 +278,49 @@ function Settings() {
             }
           >
             Save settings
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function ChangePassword() {
+  const act = useAction();
+  const [f, setF] = useState({ current_password: '', new_password: '', confirm: '' });
+  const [ok, setOk] = useState('');
+  const set = (k: string) => (e: any) => setF((x) => ({ ...x, [k]: e.target.value }));
+  return (
+    <Card title="Change password">
+      <Alert>{act.error}</Alert>
+      <Alert tone="good">{ok}</Alert>
+      <div className="grid gap-3">
+        <Field label="Current password">
+          <Input type="password" autoComplete="current-password" value={f.current_password} onChange={set('current_password')} />
+        </Field>
+        <Field label="New password" hint="At least 10 characters">
+          <Input type="password" autoComplete="new-password" value={f.new_password} onChange={set('new_password')} />
+        </Field>
+        <Field label="Repeat new password">
+          <Input type="password" autoComplete="new-password" value={f.confirm} onChange={set('confirm')} />
+        </Field>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button kind="secondary" onClick={() => act.run(async () => { await api('/auth/logout', { body: { everywhere: true } }); location.reload(); })}>
+            Sign out everywhere
+          </Button>
+          <Button
+            disabled={act.busy || !f.new_password}
+            onClick={() =>
+              act.run(async () => {
+                setOk('');
+                if (f.new_password !== f.confirm) throw new Error('The two new passwords are different');
+                await api('/auth/password', { body: { current_password: f.current_password, new_password: f.new_password } });
+                setF({ current_password: '', new_password: '', confirm: '' });
+                setOk('Password changed.');
+              })
+            }
+          >
+            Change password
           </Button>
         </div>
       </div>
