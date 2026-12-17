@@ -41,5 +41,9 @@ export {
   ArrowLeftIcon as IconArrowLeft,
   WhatsappLogoIcon as IconWhatsapp,
   CaretRightIcon as IconCaretRight,
+  VaultIcon as IconVault,
+  CopyIcon as IconCopy,
+  CheckIcon as IconCheck,
+  PencilSimpleIcon as IconEdit,
   IconContext,
 } from '@phosphor-icons/react';

@@ -2,8 +2,9 @@ import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 're
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import {
-  IconActivity, IconClose, IconContext, IconCustomers, IconDashboard, IconFunds, IconMenu, IconMoney, IconMoon, IconPlus, IconProducts, IconRenewals, IconReports, IconSales, IconSearch, IconSetup, IconSignOut, IconSun,
+  IconActivity, IconClose, IconContext, IconCustomers, IconDashboard, IconFunds, IconMenu, IconMoney, IconMoon, IconPlus, IconProducts, IconRenewals, IconReports, IconSales, IconSearch, IconSetup, IconSignOut, IconSun, IconVault,
 } from './icons.tsx';
+import Inventory from './pages/Inventory.tsx';
 import './index.css';
 import { api, ApiError } from './api.ts';
 import Login from './pages/Login.tsx';
@@ -29,6 +30,7 @@ const NAV: [string, string, ReactNode, string][] = [
   ['/funds', 'Funds', <IconFunds />, 'text-amber-500'],
   ['/reports', 'Reports', <IconReports />, 'text-rose-500'],
   ['/products', 'Products', <IconProducts />, 'text-teal-500'],
+  ['/inventory', 'Inventory', <IconVault />, 'text-indigo-500'],
 ];
 const NAV_BOTTOM: [string, string, ReactNode, string][] = [
   ['/setup', 'Setup', <IconSetup />, 'text-slate-500'],
@@ -212,6 +214,7 @@ function Shell() {
           <Route path="/funds" element={<Funds />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/products" element={<Products />} />
+          <Route path="/inventory" element={<Inventory />} />
           <Route path="/setup" element={<Setup />} />
           <Route path="/activity" element={<Activity />} />
           <Route path="*" element={<div className="p-8 text-sm text-slate-600">Page not found.</div>} />

@@ -1,10 +1,11 @@
-import { IconArrowLeft, IconCaretRight, IconCheckCircle, IconCustomers, IconPlus, IconSearch, IconWhatsapp, IconFileCsv, IconInfo, IconSparkle, IconUpload, IconWarning } from '../icons.tsx';
+import { IconVault, IconArrowLeft, IconCaretRight, IconCheckCircle, IconCustomers, IconPlus, IconSearch, IconWhatsapp, IconFileCsv, IconInfo, IconSparkle, IconUpload, IconWarning } from '../icons.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, fmtDate, money, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Skeleton, Stat, statusTone, Table, Textarea, useAction, useApi } from '../ui.tsx';
 import { OpeningSubscriptionModal } from './Renewals.tsx';
 import { Highlight, score } from '../CustomerPicker.tsx';
+import { Credentials } from './Inventory.tsx';
 
 const AVATAR_TONES = [
   'bg-violet-500/12 text-violet-700 ring-violet-500/20 dark:bg-violet-400/15 dark:text-violet-300',
@@ -263,6 +264,7 @@ export function CustomerDetail() {
             <Stat label="Active subscriptions" value={d.subscriptions.filter((s: any) => !s.final_status && s.expiry_date >= new Date().toISOString().slice(0, 10)).length} />
             <Stat label="WhatsApp" value={<span className="text-base">{d.whatsapp ?? d.phone ?? '—'}</span>} hint={d.email} />
           </div>
+          {d.accounts?.length > 0 && <CustomerAccounts accounts={d.accounts} />}
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <Card title="Subscriptions" actions={<Button kind="ghost" onClick={() => setOpenSub(true)}>+ Running from before</Button>}>
               <Table head={['Product', 'Expires', 'Status']} empty="No subscriptions.">
@@ -288,7 +290,10 @@ export function CustomerDetail() {
                   <tr key={s.id} className={s.voided_at ? 'text-slate-400 line-through' : ''}>
                     <td className="whitespace-nowrap px-2 py-2">{fmtDate(s.date)}</td>
                     <td className="px-2 py-2"><Link to={`/sales/${s.id}`} className="text-violet-700 hover:underline">{s.number}</Link></td>
-                    <td className="max-w-[12rem] truncate px-2 py-2">{s.items}</td>
+                    <td className="max-w-[14rem] px-2 py-2">
+                      <div className="truncate">{s.items}</div>
+                      {s.account_codes && <div className="truncate font-mono text-[11px] font-semibold text-indigo-600">{s.account_codes}</div>}
+                    </td>
                     <td className="px-2 py-2 text-right">{money(s.total)}</td>
                     <td className="px-2 py-2 text-right">{!s.voided_at && s.total - s.paid > 0 ? money(s.total - s.paid) : '—'}</td>
                   </tr>
@@ -567,5 +572,46 @@ function FirstPurchase({ date }: { date: string }) {
     <span className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-violet-200/70 bg-violet-50/70 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700">
       <IconSparkle size={12} weight="fill" /> First purchase · {date}
     </span>
+  );
+}
+
+/** Accounts this customer uses now (with credentials to send them), plus earlier ones. */
+function CustomerAccounts({ accounts }: { accounts: any[] }) {
+  const [showPast, setShowPast] = useState(false);
+  const live = accounts.filter((a) => a.live);
+  const past = accounts.filter((a) => !a.live);
+  return (
+    <Card
+      className="mt-4"
+      title={<span className="flex items-center gap-2"><IconVault className="text-indigo-500" /> Accounts in use</span>}
+      actions={past.length > 0 && <Button kind="ghost" onClick={() => setShowPast(!showPast)}>{showPast ? 'Hide' : 'Show'} past ({past.length})</Button>}
+    >
+      {live.length === 0 && <p className="text-sm text-slate-500">No account in use right now.</p>}
+      <div className="grid gap-3 md:grid-cols-2">
+        {live.map((a) => (
+          <div key={a.id} className="rounded-2xl border border-slate-200/60 bg-white/40 p-3.5">
+            <div className="mb-2.5 flex flex-wrap items-center gap-2 text-sm">
+              <Link to={`/inventory?product=${a.product_id ?? ''}`} className="rounded-lg bg-indigo-500/10 px-2 py-0.5 font-mono text-xs font-bold text-indigo-700">{a.account_code}</Link>
+              <span className="font-semibold text-slate-900">{a.product_name}</span>
+              {a.slots > 1 && <span className="text-xs text-slate-500">Slot {a.slot_no}{a.profile_name ? ` · ${a.profile_name}` : ''}</span>}
+              {a.expiry_date && <span className="ml-auto text-xs text-slate-500">until {fmtDate(a.expiry_date)}</span>}
+            </div>
+            <Credentials accountId={a.account_id} login={a.login} hasPassword={a.has_password} compact />
+          </div>
+        ))}
+      </div>
+      {showPast && past.length > 0 && (
+        <ul className="mt-3 divide-y divide-slate-200/50 text-sm">
+          {past.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center gap-2 py-2 text-slate-500">
+              <span className="font-mono text-xs font-semibold">{a.account_code}</span>
+              <span>{a.product_name}</span>
+              {a.sale_number && <span className="text-xs">· {a.sale_number}</span>}
+              <span className="ml-auto text-xs">{a.release_reason ?? (a.final_status ? a.final_status : a.expiry_date ? `ended ${fmtDate(a.expiry_date)}` : 'ended')}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }

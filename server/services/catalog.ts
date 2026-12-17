@@ -1,4 +1,5 @@
 // Customers and products.
+import * as inventory from './inventory.ts';
 import { all, audit, bad, int, notFound, one, oneOf, stmt, str, type Ctx } from '../db.ts';
 import { nextNumber } from './ledger.ts';
 
@@ -203,6 +204,7 @@ export async function getCustomer(ctx: Ctx, id: number) {
   c.sales = await all(
     ctx.db,
     `SELECT s.*, (SELECT GROUP_CONCAT(description, ', ') FROM sale_items WHERE sale_id = s.id) AS items,
+            (SELECT GROUP_CONCAT(i.code, ', ') FROM sale_items si JOIN account_assignments a ON a.sale_item_id = si.id JOIN inventory_accounts i ON i.id = a.account_id WHERE si.sale_id = s.id) AS account_codes,
             COALESCE((SELECT SUM(pkr_amount) FROM payments WHERE sale_id = s.id AND voided_at IS NULL), 0) AS paid
        FROM sales s WHERE s.customer_id = ? ORDER BY s.date DESC, s.id DESC`,
     id,
@@ -214,6 +216,7 @@ export async function getCustomer(ctx: Ctx, id: number) {
     id,
   );
   c.subscriptions = await all(ctx.db, 'SELECT * FROM subscriptions WHERE customer_id = ? ORDER BY expiry_date DESC', id);
+  c.accounts = await inventory.customerAccounts(ctx, id);
   c.total_spent = (c.sales as any[]).filter((s) => !s.voided_at && !s.is_opening).reduce((t, s) => t + s.total, 0);
   return c;
 }
@@ -221,7 +224,14 @@ export async function getCustomer(ctx: Ctx, id: number) {
 // ---------------- Products ----------------
 
 export async function listProducts(ctx: Ctx, includeArchived = false) {
-  return all(ctx.db, `SELECT * FROM products ${includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY name`);
+  const rows = await all<any>(ctx.db, `SELECT * FROM products ${includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY name`);
+  const accs = await inventory.listAccounts(ctx);
+  for (const p of rows) {
+    const mine = accs.filter((a) => a.product_id === p.id);
+    p.accounts_total = mine.length;
+    p.accounts_available = mine.filter((a) => a.status === 'available').length;
+  }
+  return rows;
 }
 
 function productFields(body: any, before?: any) {

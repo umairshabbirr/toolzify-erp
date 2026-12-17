@@ -62,8 +62,10 @@ interface Item {
   start_date: string;
   expiry_date: string;
   account_note: string;
+  inventory_account_id: string; // '' none, 'keep' (renewal: same as before), or an id
+  profile_name: string;
 }
-const blankItem = (): Item => ({ product_id: '', unit_price: '', qty: '1', description: '', start_date: '', expiry_date: '', account_note: '' });
+const blankItem = (): Item => ({ product_id: '', unit_price: '', qty: '1', description: '', start_date: '', expiry_date: '', account_note: '', inventory_account_id: '', profile_name: '' });
 
 export function NewSale() {
   const [params] = useSearchParams();
@@ -76,7 +78,7 @@ export function NewSale() {
   const [customerId, setCustomerId] = useState(params.get('customer') ?? '');
   const [date, setDate] = useState('');
   const [items, setItems] = useState<Item[]>([
-    { ...blankItem(), product_id: params.get('product') ?? '', unit_price: params.get('price') ? String(Number(params.get('price')) / 100) : '' },
+    { ...blankItem(), inventory_account_id: params.get('renew') ? 'keep' : '', product_id: params.get('product') ?? '', unit_price: params.get('price') ? String(Number(params.get('price')) / 100) : '' },
   ]);
   const [discount, setDiscount] = useState('');
   const [notes, setNotes] = useState('');
@@ -123,6 +125,8 @@ export function NewSale() {
             start_date: it.start_date || undefined,
             expiry_date: it.expiry_date || undefined,
             account_note: it.account_note || undefined,
+            inventory_account_id: it.inventory_account_id === 'keep' ? undefined : it.inventory_account_id ? Number(it.inventory_account_id) : null,
+            profile_name: it.inventory_account_id && it.inventory_account_id !== 'keep' ? it.profile_name || undefined : undefined,
           };
         }),
       };
@@ -167,7 +171,7 @@ export function NewSale() {
                           value={it.product_id}
                           onChange={(e) => {
                             const np = productById(e.target.value);
-                            setItem(i, { product_id: e.target.value, unit_price: np ? String(np.default_price / 100) : it.unit_price });
+                            setItem(i, { product_id: e.target.value, unit_price: np ? String(np.default_price / 100) : it.unit_price, inventory_account_id: '', profile_name: '' });
                           }}
                         >
                           <option value="">Choose… (or type a description)</option>
@@ -197,10 +201,22 @@ export function NewSale() {
                           <Field label="Expires" hint={`Blank = ${p.duration_value} ${p.duration_unit}(s) later`} className="md:col-span-2">
                             <Input type="date" value={it.expiry_date} onChange={(e) => setItem(i, { expiry_date: e.target.value })} />
                           </Field>
-                          <Field label="Account / screen" className="md:col-span-2">
-                            <Input value={it.account_note} onChange={(e) => setItem(i, { account_note: e.target.value })} placeholder="e.g. S3" />
-                          </Field>
+                          {!p.accounts_total && (
+                            <Field label="Account / screen" className="md:col-span-2">
+                              <Input value={it.account_note} onChange={(e) => setItem(i, { account_note: e.target.value })} placeholder="e.g. S3" />
+                            </Field>
+                          )}
                         </>
+                      )}
+                      {p?.accounts_total > 0 && (
+                        <AccountChooser
+                          productId={p.id}
+                          customerId={customerId}
+                          renewal={!!renewId}
+                          value={it.inventory_account_id}
+                          profile={it.profile_name}
+                          onChange={(v, profile) => setItem(i, { inventory_account_id: v, profile_name: profile })}
+                        />
                       )}
                     </div>
                     {items.length > 1 && (
@@ -314,7 +330,14 @@ export function SaleDetail() {
               <Table head={['Item', 'Qty', 'Price', 'Total']}>
                 {s.items.map((it: any) => (
                   <tr key={it.id}>
-                    <td className="px-2 py-2">{it.description}</td>
+                    <td className="px-2 py-2">
+                      {it.description}
+                      {it.account_code && (
+                        <Link to={`/inventory?product=${it.product_id}`} className="ml-2 inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-700">
+                          {it.account_code}{it.slot_no ? ` · slot ${it.slot_no}` : ''}{it.profile_name ? ` · ${it.profile_name}` : ''}
+                        </Link>
+                      )}
+                    </td>
                     <td className="px-2 py-2">{it.qty}</td>
                     <td className="px-2 py-2 text-right">{money(it.unit_price)}</td>
                     <td className="px-2 py-2 text-right">{money(it.line_total)}</td>
@@ -464,5 +487,38 @@ function VoidModal({ target, onClose, onDone }: { target: { kind: 'sale' | 'paym
         </Button>
       </div>
     </Modal>
+  );
+}
+
+/** Pick which stocked account (and slot) this customer gets. Only accounts with a free slot are offered. */
+function AccountChooser({ productId, customerId, renewal, value, profile, onChange }: { productId: number; customerId: string; renewal: boolean; value: string; profile: string; onChange: (v: string, profile: string) => void }) {
+  const list = useApi<any[]>(`/inventory/available?product_id=${productId}${customerId ? `&customer_id=${customerId}` : ''}`, [productId, customerId]);
+  const accounts = list.data ?? [];
+  const chosen = accounts.find((a) => String(a.id) === value);
+  return (
+    <div className="rounded-2xl border border-indigo-200/60 bg-indigo-500/[0.04] p-3 md:col-span-6">
+      <div className="grid gap-3 md:grid-cols-6">
+        <Field label="Account" className="md:col-span-4">
+          <Select value={value} onChange={(e) => onChange(e.target.value, profile)}>
+            {renewal && <option value="keep">Same account as before</option>}
+            <option value="">No account</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.code} · {a.login} · {a.slots > 1 ? `${a.free} of ${a.slots} free` : 'available'}{a.expiry_date ? ` · until ${fmtDate(a.expiry_date)}` : ''}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {chosen && chosen.slots > 1 && (
+          <Field label="Profile" className="md:col-span-2">
+            <Input value={profile} onChange={(e) => onChange(value, e.target.value)} placeholder="e.g. Profile 3" />
+          </Field>
+        )}
+      </div>
+      {list.data && !accounts.length && <p className="mt-2 text-xs text-slate-500">No account of this product has a free slot. <Link to={`/inventory?product=${productId}`} className="font-semibold text-violet-700">Open inventory</Link></p>}
+      {chosen && chosen.slots > 1 && (
+        <p className="mt-2 text-xs text-slate-500">Gets the next free slot. Taken: {chosen.assignments.map((x: any) => `${x.slot_no} ${x.customer_name}`).join(', ') || 'none yet'}</p>
+      )}
+    </div>
   );
 }

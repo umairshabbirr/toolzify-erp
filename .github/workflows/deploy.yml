@@ -59,5 +59,15 @@ jobs:
             echo "::warning::No SETUP_CODE secret. You can't set or reset the owner password until you add one."
           fi
 
+      - name: Store the credentials key as a Cloudflare secret
+        env:
+          CREDENTIALS_KEY: ${{ secrets.CREDENTIALS_KEY }}
+        run: |
+          if [ -n "$CREDENTIALS_KEY" ]; then
+            printf '%s' "$CREDENTIALS_KEY" | npx wrangler pages secret put CREDENTIALS_KEY --project-name toolzify-erp
+          else
+            echo "::warning::No CREDENTIALS_KEY secret. Account passwords can't be saved until you add one (40+ random characters)."
+          fi
+
       - name: Deploy to Cloudflare Pages
         run: npx wrangler pages deploy dist --project-name toolzify-erp --branch main

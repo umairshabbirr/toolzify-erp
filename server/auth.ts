@@ -9,6 +9,7 @@ export interface Env {
   ACCESS_AUD?: string;
   ADMIN_EMAIL?: string; // the owner account
   SETUP_CODE?: string; // secret; needed to set or reset the owner's password
+  CREDENTIALS_KEY?: string; // secret; encrypts stored account passwords
   DEV_USER?: string; // local development only, never set in production
 }
 

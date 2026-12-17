@@ -26,6 +26,8 @@ export interface Ctx {
   userName: string; // their display name, written on every activity-log entry
   today: string; // YYYY-MM-DD in Asia/Karachi
   alloc: (table: string) => Promise<number>; // reserves ids within one request
+  credKey?: string; // CREDENTIALS_KEY secret, only for encrypting/decrypting account passwords
+  role?: string;
 }
 
 export function makeCtx(db: Db, user: string, today: string, userName = user): Ctx {

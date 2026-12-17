@@ -1,6 +1,7 @@
 // Sales, payments (receipts) and subscriptions.
 // A sale only creates an amount owed. Money arrives only through a payment.
 import { addDuration, all, audit, bad, date, daysBetween, int, notFound, one, stmt, str, type Ctx, type Stmt } from '../db.ts';
+import { assignmentOfSubscription, buildAssignment } from './inventory.ts';
 import { assertOperatingDate, buildEntry, buildReversal, getAccount, getSetting, nextNumber, pkrOf, systemAccount } from './ledger.ts';
 
 const year = (d: string) => d.slice(0, 4);
@@ -76,6 +77,9 @@ export async function createSale(ctx: Ctx, body: any) {
   const saleId = await ctx.alloc('sales');
   const items: any[] = [];
   const subs: any[] = [];
+  const assignStmts: Stmt[] = [];
+  const assigned: any[] = [];
+  const taken = new Map<number, Set<number>>();
   let subtotal = 0;
   for (const [i, it] of body.items.entries()) {
     const product = it.product_id ? await one<any>(ctx.db, 'SELECT * FROM products WHERE id = ?', int(it.product_id, 'Product')) : null;
@@ -87,7 +91,9 @@ export async function createSale(ctx: Ctx, body: any) {
     const unit_price = int(it.unit_price ?? product?.default_price, 'Price', { min: 0 });
     const line_total = qty * unit_price;
     subtotal += line_total;
-    items.push({ id: await ctx.alloc('sale_items'), product_id: product?.id ?? null, description, qty, unit_price, line_total });
+    const itemId = await ctx.alloc('sale_items');
+    items.push({ id: itemId, product_id: product?.id ?? null, description, qty, unit_price, line_total });
+    let subId: number | null = null;
     if (product?.type === 'subscription') {
       let start = it.start_date ? date(it.start_date, 'Start date') : d;
       if (renewFrom && !it.start_date && renewFrom.product_id === product.id) {
@@ -97,8 +103,9 @@ export async function createSale(ctx: Ctx, body: any) {
       }
       const expiry = it.expiry_date ? date(it.expiry_date, 'Expiry date') : addDuration(start, product.duration_value * qty, product.duration_unit);
       if (expiry < start) throw bad('Expiry is before start');
+      subId = await ctx.alloc('subscriptions');
       subs.push({
-        id: await ctx.alloc('subscriptions'),
+        id: subId,
         product_id: product.id,
         product_name: product.name,
         start_date: start,
@@ -106,6 +113,28 @@ export async function createSale(ctx: Ctx, body: any) {
         price: line_total,
         account_note: str(it.account_note, 'Account / screen', { max: 120 }),
       });
+    }
+    // Which inventory account (and slot) this customer gets. A renewal keeps the old account unless told otherwise.
+    const isRenewalItem = !!renewFrom && product?.id === renewFrom.product_id;
+    const prev = isRenewalItem ? await assignmentOfSubscription(ctx, renewFrom.id) : null;
+    const accountId = it.inventory_account_id !== undefined ? it.inventory_account_id : prev?.account_id;
+    if (accountId) {
+      if (!product) throw bad('Pick a product before choosing an account');
+      const a = await buildAssignment(
+        ctx,
+        {
+          accountId: Number(accountId),
+          productId: product.id,
+          customerId: customer.id,
+          subscriptionId: subId,
+          saleItemId: itemId,
+          profileName: it.profile_name !== undefined ? it.profile_name : prev?.profile_name,
+          replaces: prev && prev.account_id === Number(accountId) ? { subscriptionId: renewFrom.id, slot: prev.slot_no } : null,
+        },
+        taken,
+      );
+      assignStmts.push(...a.stmts);
+      assigned.push(a.row);
     }
   }
   const discount = int(body.discount ?? 0, 'Discount', { min: 0 });
@@ -158,6 +187,7 @@ export async function createSale(ctx: Ctx, body: any) {
     }
   }
   if (renewFrom && !subs.some((s) => s.product_id === renewFrom.product_id)) throw bad('A renewal must include the same product');
+  stmts.push(...assignStmts); // after the subscriptions they point at
 
   let payment: { id: number; number: string } | null = null;
   if (body.payment && Number(body.payment.amount) > 0) {
@@ -165,9 +195,9 @@ export async function createSale(ctx: Ctx, body: any) {
     stmts.push(...p.stmts);
     payment = { id: p.id, number: p.number };
   }
-  stmts.push(audit(ctx, 'create', 'sale', saleId, null, { number, customer_id: customer.id, date: d, items, discount, total, subscriptions: subs, payment, renew_from: renewFrom?.id ?? null, entry_id: entryId }));
+  stmts.push(audit(ctx, 'create', 'sale', saleId, null, { number, customer_id: customer.id, date: d, items, discount, total, subscriptions: subs, accounts: assigned, payment, renew_from: renewFrom?.id ?? null, entry_id: entryId }));
   await ctx.db.batch(stmts);
-  return { id: saleId, number, total, payment, subscriptions: subs };
+  return { id: saleId, number, total, payment, subscriptions: subs, accounts: assigned };
 }
 
 /** Money a customer already owed on the go-live date. No revenue: it is offset to opening balance. */
@@ -281,7 +311,13 @@ export async function getSale(ctx: Ctx, id: number) {
   sale.paid = paid;
   sale.outstanding = outstanding;
   sale.customer = await one(ctx.db, 'SELECT * FROM customers WHERE id = ?', sale.customer_id);
-  sale.items = await all(ctx.db, 'SELECT * FROM sale_items WHERE sale_id = ? ORDER BY id', id);
+  sale.items = await all(
+    ctx.db,
+    `SELECT si.*, i.code AS account_code, i.login AS account_login, a.slot_no, a.profile_name, a.account_id
+       FROM sale_items si LEFT JOIN account_assignments a ON a.sale_item_id = si.id LEFT JOIN inventory_accounts i ON i.id = a.account_id
+      WHERE si.sale_id = ? ORDER BY si.id`,
+    id,
+  );
   sale.payments = await all(ctx.db, 'SELECT p.*, a.name AS account_name, a.currency FROM payments p JOIN accounts a ON a.id = p.account_id WHERE sale_id = ? ORDER BY p.id', id);
   sale.subscriptions = await all(ctx.db, 'SELECT * FROM subscriptions WHERE sale_id = ?', id);
   return sale;
@@ -331,7 +367,9 @@ export async function listSubscriptions(ctx: Ctx, opts: { status?: string; custo
     ctx.db,
     `SELECT s.*, c.code AS customer_code, c.name AS customer_name, c.whatsapp, c.phone,
             (SELECT COALESCE(SUM(p.pkr_amount),0) FROM payments p WHERE p.sale_id = s.sale_id AND p.voided_at IS NULL) AS sale_paid,
-            (SELECT total FROM sales WHERE id = s.sale_id) AS sale_total
+            (SELECT total FROM sales WHERE id = s.sale_id) AS sale_total,
+            (SELECT i.code FROM account_assignments a JOIN inventory_accounts i ON i.id = a.account_id
+              WHERE a.subscription_id = s.id AND a.released_at IS NULL ORDER BY a.id DESC LIMIT 1) AS inventory_code
        FROM subscriptions s JOIN customers c ON c.id = s.customer_id
       WHERE ${where.join(' AND ')}
       ORDER BY s.expiry_date ASC LIMIT 2000`,
@@ -372,13 +410,22 @@ export async function createOpeningSubscription(ctx: Ctx, body: any) {
   const start = body.start_date ? date(body.start_date, 'Start date') : ctx.today;
   const price = int(body.price ?? product?.default_price ?? 0, 'Renewal price', { min: 0 });
   const id = await ctx.alloc('subscriptions');
-  const row = { id, customer_id: customer.id, product_id: product?.id ?? null, product_name, start_date: start, expiry_date: expiry, price, account_note: str(body.account_note, 'Account / screen', { max: 120 }), notes: str(body.notes, 'Notes', { max: 1000 }) };
+  const row: any = { id, customer_id: customer.id, product_id: product?.id ?? null, product_name, start_date: start, expiry_date: expiry, price, account_note: str(body.account_note, 'Account / screen', { max: 120 }), notes: str(body.notes, 'Notes', { max: 1000 }) };
+  if (expiry < start) throw bad('Expiry is before start');
+  const extra: Stmt[] = [];
+  if (body.inventory_account_id) {
+    if (!product) throw bad('Pick a product before choosing an account');
+    const a = await buildAssignment(ctx, { accountId: Number(body.inventory_account_id), productId: product.id, customerId: customer.id, subscriptionId: id, saleItemId: null, profileName: body.profile_name }, new Map());
+    extra.push(...a.stmts);
+    row.account = a.row;
+  }
   await ctx.db.batch([
     stmt(
       ctx.db,
       'INSERT INTO subscriptions (id, customer_id, product_id, product_name, start_date, expiry_date, price, is_opening, account_note, notes) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
       row.id, row.customer_id, row.product_id, row.product_name, row.start_date, row.expiry_date, row.price, row.account_note, row.notes,
     ),
+    ...extra,
     audit(ctx, 'create', 'opening_subscription', id, null, row),
   ]);
   return row;

@@ -33,6 +33,9 @@ Amounts are stored as whole paisa/cents. USD lines also store their PKR value at
 5. **Login.** Add a repository secret `SETUP_CODE` (at least 12 characters, keep it private) and run Deploy.
    Open erp.toolzify.co: the first screen asks for the setup code, the owner email and a new password.
    The same screen resets a forgotten password later.
+6. **Account passwords (Inventory).** Add a repository secret `CREDENTIALS_KEY` (40+ random characters) and run Deploy.
+   Stored account passwords are encrypted with AES-256-GCM using this key; the database and backups only ever hold
+   ciphertext. Keep a copy in your password manager: if the key is lost or changed, saved passwords can't be read.
 
 Security: passwords are stored as PBKDF2-SHA256 hashes; 5 wrong tries lock that email for 15 minutes;
 sessions are random tokens (only their hash is stored) in an HttpOnly, Secure, SameSite=Strict cookie for 7 days;

@@ -60,6 +60,7 @@ export default function Renewals() {
                     </div>
                     <div className="mt-2 text-xs text-slate-500">
                       Expires {fmtDate(s.expiry_date)} · last price {money(s.price)}
+                      {s.inventory_code && <div className="font-mono font-semibold text-indigo-600">{s.inventory_code}</div>}
                       {s.account_note && <div>Account: {s.account_note}</div>}
                       {s.sale_total > s.sale_paid && <div className="text-rose-700">Unpaid: {money(s.sale_total - s.sale_paid)}</div>}
                     </div>
@@ -198,7 +199,11 @@ export function OpeningSubscriptionModal({ open, onClose, onDone, customerId }: 
         <Field label="Renewal price (Rs)" hint={product ? `Default ${money(product.default_price)}` : undefined}>
           <Input inputMode="decimal" value={f.price ?? ''} onChange={(e) => setF({ ...f, price: e.target.value })} />
         </Field>
-        <Field label="Account / screen" className="col-span-2"><Input value={f.account_note ?? ''} onChange={(e) => setF({ ...f, account_note: e.target.value })} placeholder="e.g. Netflix toolzify.watch / S3" /></Field>
+        {product?.accounts_total > 0 ? (
+          <OpeningAccount productId={product.id} value={f.inventory_account_id ?? ''} onChange={(id) => setF({ ...f, inventory_account_id: id })} />
+        ) : (
+          <Field label="Account / screen" className="col-span-2"><Input value={f.account_note ?? ''} onChange={(e) => setF({ ...f, account_note: e.target.value })} placeholder="e.g. S3" /></Field>
+        )}
       </div>
       <div className="mt-4 flex justify-end">
         <Button
@@ -218,5 +223,19 @@ export function OpeningSubscriptionModal({ open, onClose, onDone, customerId }: 
         </Button>
       </div>
     </Modal>
+  );
+}
+
+function OpeningAccount({ productId, value, onChange }: { productId: number; value: string; onChange: (id: string) => void }) {
+  const list = useApi<any[]>(`/inventory/available?product_id=${productId}`, [productId]);
+  return (
+    <Field label="Account" className="col-span-2">
+      <select className="w-full rounded-2xl border border-slate-200 bg-white/70 px-3.5 py-2.5 text-sm text-slate-900" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">No account</option>
+        {(list.data ?? []).map((a) => (
+          <option key={a.id} value={a.id}>{a.code} · {a.login} · {a.slots > 1 ? `${a.free} of ${a.slots} free` : 'available'}</option>
+        ))}
+      </select>
+    </Field>
   );
 }

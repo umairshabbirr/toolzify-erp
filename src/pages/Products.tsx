@@ -1,5 +1,6 @@
 import { IconCustomers as IconUsers, IconProducts } from '../icons.tsx';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { api, money, plain, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Table, Textarea, useAction, useApi } from '../ui.tsx';
 
@@ -19,6 +20,14 @@ export default function Products() {
             <tr key={p.id} className={p.archived_at ? 'text-slate-400' : ''}>
               <td className="px-2 py-2 font-medium">
                 {p.name} {p.archived_at && <Badge>archived</Badge>}
+                {!p.archived_at && p.accounts_total === 0 && (
+                  <Link to={`/inventory?product=${p.id}&add=1`} className="ml-2 text-[11px] font-semibold text-indigo-600 hover:underline">+ Add account</Link>
+                )}
+                {p.accounts_total > 0 && (
+                  <Link to={`/inventory?product=${p.id}`} className="ml-2 inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-500/15">
+                    {p.accounts_available} of {p.accounts_total} account{p.accounts_total === 1 ? '' : 's'} available
+                  </Link>
+                )}
                 {!!p.shared_account && (
                   <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-700" title="Cost recovery is tracked for this product">
                     <IconUsers size={12} /> Shared · {p.seats_per_account} per account

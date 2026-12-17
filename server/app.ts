@@ -7,6 +7,7 @@ import * as catalog from './services/catalog.ts';
 import * as sales from './services/sales.ts';
 import * as money from './services/money.ts';
 import * as reports from './services/reports.ts';
+import * as inventory from './services/inventory.ts';
 
 type Vars = { ctx: Ctx; role: string };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
@@ -31,7 +32,10 @@ app.use('*', async (c, next) => {
   if (PUBLIC.has(c.req.path)) return next();
   const db = c.env.DB as unknown as Db;
   const user = await auth.identify(db, c.req.raw, c.env);
-  c.set('ctx', makeCtx(db, user.email, karachiToday(), user.name));
+  const ctx = makeCtx(db, user.email, karachiToday(), user.name);
+  ctx.credKey = c.env.CREDENTIALS_KEY;
+  ctx.role = user.role;
+  c.set('ctx', ctx);
   c.set('role', user.role);
   if (c.req.method !== 'GET' && user.role === 'viewer') throw new AppError(403, 'Viewers cannot make changes');
   await next();
@@ -134,6 +138,14 @@ app.get('/subscriptions', async (c) =>
 app.get('/renewals', async (c) => c.json(await sales.renewalBoard(c.get('ctx'))));
 app.post('/subscriptions/opening', async (c) => c.json(await sales.createOpeningSubscription(c.get('ctx'), await body(c)), 201));
 app.put('/subscriptions/:id', async (c) => c.json(await sales.updateSubscription(c.get('ctx'), id(c), await body(c))));
+
+// Account inventory (credentials are never listed; only revealed one at a time, owner only, logged)
+app.get('/inventory', async (c) => c.json(await inventory.listAccounts(c.get('ctx'), { product_id: c.req.query('product_id') ? int(c.req.query('product_id'), 'product') : undefined, archived: c.req.query('archived') === '1' })));
+app.get('/inventory/available', async (c) => c.json(await inventory.availableFor(c.get('ctx'), int(c.req.query('product_id'), 'product'), c.req.query('customer_id') ? int(c.req.query('customer_id'), 'customer') : undefined)));
+app.post('/inventory', async (c) => c.json(await inventory.createAccount(c.get('ctx'), await body(c)), 201));
+app.put('/inventory/:id', async (c) => c.json(await inventory.updateAccount(c.get('ctx'), id(c), await body(c))));
+app.post('/inventory/:id/reveal', async (c) => c.json(await inventory.revealCredentials(c.get('ctx'), id(c))));
+app.post('/account-slots/:id/release', async (c) => c.json(await inventory.releaseAssignment(c.get('ctx'), id(c), await body(c))));
 
 // Money
 app.post('/transfers', async (c) => c.json(await money.transfer(c.get('ctx'), await body(c)), 201));
