@@ -1,4 +1,4 @@
-import { IconCustomers } from '../icons.tsx';
+import { IconCustomers, IconSparkle } from '../icons.tsx';
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, fmtDate, money, toMinor } from '../api.ts';
@@ -90,6 +90,7 @@ export function CustomerDetail() {
   return (
     <Page
       title={d ? `${d.code} ${d.name}` : 'Customer'}
+      subtitle={d && firstPurchase(d) ? <FirstPurchase date={firstPurchase(d)!} /> : undefined}
       actions={
         d && (
           <>
@@ -110,7 +111,6 @@ export function CustomerDetail() {
             <Stat label="Active subscriptions" value={d.subscriptions.filter((s: any) => !s.final_status && s.expiry_date >= new Date().toISOString().slice(0, 10)).length} />
             <Stat label="WhatsApp" value={<span className="text-base">{d.whatsapp ?? d.phone ?? '—'}</span>} hint={d.email} />
           </div>
-          {d.notes && <Alert tone="info">{d.notes}</Alert>}
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <Card title="Subscriptions" actions={<Button kind="ghost" onClick={() => setOpenSub(true)}>+ Running from before</Button>}>
               <Table head={['Product', 'Expires', 'Status']} empty="No subscriptions.">
@@ -323,5 +323,23 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
         </div>
       )}
     </Modal>
+  );
+}
+
+/** Earliest real sale; before go-live, the purchase date carried over from the 2026 sheet ("Added 3 Dec 26" in notes). */
+function firstPurchase(d: any): string | null {
+  const dates = (d.sales ?? []).filter((s: any) => !s.voided_at).map((s: any) => s.date as string).sort();
+  if (dates.length) return fmtDate(dates[0]);
+  const m = /Added\s+(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{2,4})/.exec(d.notes ?? '');
+  if (!m) return null;
+  const year = m[3].length === 2 ? `20${m[3]}` : m[3];
+  return `${Number(m[1])} ${m[2][0].toUpperCase()}${m[2].slice(1, 3).toLowerCase()} ${year}`;
+}
+
+function FirstPurchase({ date }: { date: string }) {
+  return (
+    <span className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-violet-200/70 bg-violet-50/70 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700">
+      <IconSparkle size={12} weight="fill" /> First purchase · {date}
+    </span>
   );
 }
