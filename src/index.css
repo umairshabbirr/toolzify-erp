@@ -144,3 +144,7 @@ body {
 }
 .dark .wordmark { background-image: linear-gradient(120deg, #ffffff 0%, #dcc8f2 50%, #a57fd0 100%); }
 h1, h2 { font-family: var(--font-display); letter-spacing: -0.02em; }
+
+/* Scrolls if it must, but never shows a scrollbar */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

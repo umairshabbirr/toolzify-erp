@@ -71,14 +71,14 @@ function NavItem({ to, label, icon, accent, onClick }: { to: string; label: stri
       end={to === '/'}
       onClick={onClick}
       className={({ isActive }) =>
-        `group relative flex items-center gap-3 rounded-2xl px-3 py-2.5 text-[14px] font-medium transition duration-200 ${
-          isActive ? 'brand-gradient text-[#fff] shadow-lg shadow-violet-700/30' : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:hover:bg-white/5'
+        `group relative flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition duration-200 ${
+          isActive ? 'brand-gradient text-[#fff] shadow-lg shadow-violet-700/30' : 'text-slate-600 hover:bg-white/60 hover:text-slate-900 dark:hover:bg-white/5'
         }`
       }
     >
       {({ isActive }) => (
         <>
-          <span className={`flex h-8 w-8 items-center justify-center rounded-xl text-[20px] transition duration-200 group-hover:scale-110 ${isActive ? 'bg-[#ffffff26] text-[#fff]' : `bg-white/70 shadow-sm dark:bg-white/5 ${accent}`}`}>{icon}</span>
+          <span className={`text-[19px] transition group-hover:scale-110 ${isActive ? 'text-[#fff]' : accent}`}>{icon}</span>
           {label}
         </>
       )}
@@ -142,17 +142,18 @@ function Shell() {
         className={`no-print fixed inset-y-0 left-0 z-40 flex w-72 transform flex-col p-3 transition duration-300 md:sticky md:top-0 md:h-screen md:w-64 md:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
       >
         <div className="glass flex h-full flex-col rounded-3xl p-3">
-          <div className="flex items-center px-3 pb-6 pt-3">
-            <Wordmark className="text-[28px]" />
+          <div className="flex items-center gap-3 px-2 pb-5 pt-2">
+            <img src="/icon.png" alt="" className="h-10 w-10 rounded-xl shadow-lg shadow-violet-700/30" />
+            <Wordmark className="text-[24px]" />
             <button className="ml-auto rounded-xl p-1.5 text-slate-500 md:hidden" onClick={close} aria-label="Close menu"><IconClose size={20} /></button>
           </div>
-          <nav className="flex-1 space-y-1 overflow-y-auto">
+          <nav className="no-scrollbar flex-1 space-y-1 overflow-y-auto">
             {NAV.map(([to, label, icon, accent]) => <NavItem key={to} to={to} label={label} icon={icon} accent={accent} onClick={close} />)}
           </nav>
           <div className="space-y-1 border-t border-slate-200/60 pt-3">
             {NAV_BOTTOM.map(([to, label, icon, accent]) => <NavItem key={to} to={to} label={label} icon={icon} accent={accent} onClick={close} />)}
-            <button onClick={signOut} className="group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-[14px] font-medium text-slate-600 transition hover:bg-rose-50 hover:text-rose-700">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/70 text-[20px] text-rose-500 shadow-sm transition group-hover:scale-110 dark:bg-white/5"><IconSignOut /></span> Sign out
+            <button onClick={signOut} className="group flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-rose-50 hover:text-rose-700">
+              <span className="text-[19px] text-rose-500 transition group-hover:scale-110"><IconSignOut /></span> Sign out
             </button>
           </div>
         </div>
