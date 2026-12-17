@@ -242,6 +242,7 @@ function productFields(body: any, before?: any) {
   };
   // Cost recovery is opt-in: only products where one bought account is shared by several customers.
   if (f.shared_account) {
+    f.default_cost = 0; // one cost only: the whole account's cost below, never a per-sale cost as well
     f.seats_per_account = int(pick('seats_per_account'), 'Customers per account', { min: 2 });
     if (f.seats_per_account > 100) throw bad('Customers per account must be 100 or fewer');
     const ac = pick('account_cost');

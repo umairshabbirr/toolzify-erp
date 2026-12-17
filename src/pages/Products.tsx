@@ -64,7 +64,7 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
         ...f,
         duration_value: f.type === 'subscription' ? Number(f.duration_value) : null,
         default_price: f.default_price ? toMinor(f.default_price) : 0,
-        default_cost: f.default_cost ? toMinor(f.default_cost) : 0,
+        default_cost: !shared && f.default_cost ? toMinor(f.default_cost) : 0,
         shared_account: shared,
         seats_per_account: shared ? Number(f.seats_per_account) || f.seats_per_account : null,
         account_cost: shared && f.account_cost ? toMinor(f.account_cost) : null,
@@ -111,8 +111,8 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
           <Field label="Price (Rs)">
             <Input inputMode="decimal" value={f.default_price} onChange={set('default_price')} />
           </Field>
-          <Field label="Cost (Rs)">
-            <Input inputMode="decimal" value={f.default_cost} onChange={set('default_cost')} />
+          <Field label="Cost (Rs)" className={`transition ${shared ? 'opacity-50' : ''}`}>
+            <Input inputMode="decimal" value={shared ? '' : f.default_cost} onChange={set('default_cost')} disabled={shared} placeholder={shared ? 'Uses account cost' : ''} />
           </Field>
         </div>
         <SharedAccount

@@ -159,8 +159,9 @@ test('shared-account cost recovery is opt-in per product', async () => {
   assert.equal(priv.shared_account, 0);
   assert.equal(priv.seats_per_account, null);
   await assert.rejects(catalog.createProduct(ctx, { name: 'Shared GPT', type: 'subscription', duration_value: 1, duration_unit: 'month', shared_account: true }), /Customers per account/);
-  const shared = await catalog.createProduct(ctx, { name: 'Shared GPT', type: 'subscription', duration_value: 1, duration_unit: 'month', shared_account: true, seats_per_account: 5, account_cost: 600000 });
+  const shared = await catalog.createProduct(ctx, { name: 'Shared GPT', type: 'subscription', duration_value: 1, duration_unit: 'month', shared_account: true, seats_per_account: 5, account_cost: 600000, default_cost: 50000 });
   assert.equal(shared.shared_account, 1);
+  assert.equal(shared.default_cost, 0, 'shared products keep one cost: the account cost');
   assert.equal(shared.seats_per_account, 5);
   // Editing other fields keeps the setting; switching it off clears the numbers.
   const kept = await catalog.updateProduct(ctx, shared.id, { default_price: 140000 });
