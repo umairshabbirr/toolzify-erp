@@ -208,25 +208,92 @@ export function useAction() {
   return { busy, error, setError, run };
 }
 
-export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+const MODAL_WIDTH = { sm: 'max-w-[420px]', md: 'max-w-[540px]', lg: 'max-w-[720px]' };
+
+/**
+ * One dialog for the whole app: centred glass panel over a soft blurred overlay.
+ * Rendered into <body> so no animated parent can trap it; the page behind keeps its size
+ * (scroll is locked with a stable scrollbar gutter, so nothing shifts).
+ */
+export function Modal({
+  open,
+  onClose,
+  title,
+  description,
+  icon,
+  size = 'md',
+  footer,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  description?: ReactNode;
+  icon?: ReactNode;
+  size?: 'sm' | 'md' | 'lg';
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
+  const [closing, setClosing] = useState(false);
+  const close = useCallback(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return onClose();
+    setClosing(true);
+    window.setTimeout(() => { setClosing(false); onClose(); }, 160);
+  }, [onClose]);
   useEffect(() => {
     if (!open) return;
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && close();
     window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [open, onClose]);
+    // Lock page scroll; pad by the scrollbar's width so the page behind does not shift or resize.
+    const html = document.documentElement;
+    const gap = window.innerWidth - html.clientWidth;
+    const prev = [html.style.overflow, document.body.style.paddingRight];
+    html.style.overflow = 'hidden';
+    if (gap > 0) document.body.style.paddingRight = `${gap}px`;
+    return () => {
+      window.removeEventListener('keydown', esc);
+      [html.style.overflow, document.body.style.paddingRight] = prev;
+    };
+  }, [open, close]);
   if (!open) return null;
-  // Rendered into <body> so no animated parent can trap it under the top bar.
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex animate-fade items-end justify-center bg-[#0e0a1c]/40 p-0 backdrop-blur-sm md:items-center md:p-4" onClick={onClose}>
-      <div className="glass max-h-[92vh] w-full animate-pop overflow-y-auto rounded-t-3xl !bg-white/90 p-6 shadow-2xl md:max-w-lg md:rounded-3xl dark:!bg-[#1a1030]/95" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-slate-900">{title}</h2>
-          <button className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" onClick={onClose} aria-label="Close">
-            ✕
-          </button>
+    <div className={`dialog-overlay fixed inset-0 z-[100] overflow-y-auto overscroll-contain ${closing ? 'is-closing' : ''}`}>
+      {/* Blur lives on its own layer: a blurred parent would stop the glass panel from blurring the page. */}
+      <div className="dialog-backdrop fixed inset-0" aria-hidden="true" />
+      <div className="relative flex min-h-full items-center justify-center p-3 sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          className={`dialog relative flex max-h-[calc(100dvh-1.5rem)] w-full flex-col overflow-hidden rounded-[28px] sm:max-h-[calc(100dvh-3rem)] ${MODAL_WIDTH[size]}`}
+        >
+          <div className="flex items-start gap-3 px-5 pt-5 pb-4 sm:px-7 sm:pt-6">
+            {icon && (
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-violet-500/10 text-xl text-violet-600 ring-1 ring-violet-500/15">
+                {icon}
+              </div>
+            )}
+            <div className="min-w-0 flex-1 pt-0.5">
+              <h2 className="font-display text-[17px] font-semibold tracking-tight text-slate-900">{title}</h2>
+              {description && <p className="mt-1 text-[13px] leading-relaxed text-slate-500">{description}</p>}
+            </div>
+            <button
+              className="-mt-1 -mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-500/10 hover:text-slate-700"
+              onClick={close}
+              aria-label="Close"
+            >
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M1 1l12 12M13 1L1 13" /></svg>
+            </button>
+          </div>
+          <div className="dialog-divider" />
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-7">{children}</div>
+          {footer && (
+            <>
+              <div className="dialog-divider" />
+              <div className="flex flex-col-reverse gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-7">{footer}</div>
+            </>
+          )}
         </div>
-        {children}
       </div>
     </div>,
     document.body,

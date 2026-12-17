@@ -33,5 +33,11 @@ export {
   CreditCardIcon as IconCard,
   CoinsIcon as IconCoins,
   SparkleIcon as IconSparkle,
+  UploadSimpleIcon as IconUpload,
+  FileCsvIcon as IconFileCsv,
+  CheckCircleIcon as IconCheckCircle,
+  WarningCircleIcon as IconWarning,
+  InfoIcon as IconInfo,
+  ArrowLeftIcon as IconArrowLeft,
   IconContext,
 } from '@phosphor-icons/react';

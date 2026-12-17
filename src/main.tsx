@@ -164,14 +164,14 @@ function Shell() {
         <header className="no-print sticky top-0 z-20 px-3 pt-3 md:px-8">
           <div className="glass flex items-center gap-3 rounded-3xl px-3 py-2.5 md:px-4">
             <button onClick={() => setOpen(true)} className="rounded-xl p-2 text-slate-600 md:hidden" aria-label="Menu"><IconMenu size={22} /></button>
-            <div className="hidden md:block">
-              <div className="font-display text-[17px] font-semibold tracking-tight text-slate-900">
+            <div className="hidden min-w-0 md:block">
+              <div className="truncate whitespace-nowrap font-display text-[17px] font-semibold tracking-tight text-slate-900">
                 {greeting()}, <span className="brand-text">{firstName}</span> <span className="inline-block origin-[70%_70%] animate-[wave_2.4s_ease-in-out_1]">👋</span>
               </div>
             </div>
-            <div className="font-display text-[15px] font-semibold text-slate-900 md:hidden">{greeting()}, {firstName}</div>
+            <div className="truncate whitespace-nowrap font-display text-[15px] font-semibold text-slate-900 md:hidden">{greeting()}, {firstName}</div>
             <form
-              className="relative ml-auto hidden flex-1 sm:block md:max-w-sm"
+              className="relative ml-auto hidden flex-1 lg:block lg:max-w-sm"
               onSubmit={(e) => {
                 e.preventDefault();
                 nav(`/customers?q=${encodeURIComponent(q)}`);
@@ -185,10 +185,11 @@ function Shell() {
                 className="w-full rounded-2xl border border-slate-200/70 bg-white/60 py-2 pl-10 pr-3 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-violet-400 focus:outline-none focus:ring-4 focus:ring-violet-500/15"
               />
             </form>
-            <button onClick={() => nav('/sales/new')} className="brand-gradient hidden items-center gap-1.5 rounded-2xl px-3.5 py-2 text-sm font-semibold text-[#fff] shadow-lg shadow-violet-700/25 transition hover:-translate-y-0.5 sm:inline-flex">
+            <div className="flex-1 lg:hidden" />
+            <button onClick={() => nav('/sales/new')} className="brand-gradient hidden shrink-0 whitespace-nowrap items-center gap-1.5 rounded-2xl px-3.5 py-2 text-sm font-semibold text-[#fff] shadow-lg shadow-violet-700/25 transition hover:-translate-y-0.5 sm:inline-flex">
               <IconPlus size={16} weight="bold" /> New sale
             </button>
-            <div className="flex rounded-2xl bg-slate-100/80 p-1 text-xs font-semibold">
+            <div className="flex shrink-0 rounded-2xl bg-slate-100/80 p-1 text-xs font-semibold">
               <button onClick={() => theme.set(false)} className={`flex items-center gap-1 rounded-xl px-2 py-1.5 transition ${!theme.dark ? 'bg-white text-slate-900 shadow' : 'text-slate-500'}`} aria-label="Light mode">
                 <IconSun size={15} /> <span className="hidden lg:inline">Light</span>
               </button>

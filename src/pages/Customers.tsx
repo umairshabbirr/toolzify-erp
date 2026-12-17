@@ -1,4 +1,4 @@
-import { IconCustomers, IconSparkle } from '../icons.tsx';
+import { IconArrowLeft, IconCheckCircle, IconCustomers, IconFileCsv, IconInfo, IconSparkle, IconUpload, IconWarning } from '../icons.tsx';
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, fmtDate, money, toMinor } from '../api.ts';
@@ -254,6 +254,8 @@ function parseCsv(text: string): string[][] {
 function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const act = useAction();
   const [text, setText] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [drag, setDrag] = useState(false);
   const [preview, setPreview] = useState<any>(null);
   const [done, setDone] = useState<any>(null);
   const rows = () => {
@@ -261,65 +263,137 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
     const body = /id|name/i.test((all[0] ?? []).join(' ')) && !/^SH\s*\d/i.test(all[0]?.[0] ?? '') ? all.slice(1) : all;
     return body.map((r, i) => ({ row: i + 1, code: r[0]?.trim(), name: r[1]?.trim(), phone: r[2]?.trim(), notes: r[3]?.trim() }));
   };
+  const loadFile = async (f?: File | null) => {
+    if (!f) return;
+    setFileName(f.name);
+    setText(await f.text());
+  };
+  const count = text.trim() ? rows().length : 0;
   const tone: Record<string, any> = { new: 'green', skip: 'slate', error: 'red' };
+
+  const footer = done ? (
+    <Button onClick={onDone}>Done</Button>
+  ) : !preview ? (
+    <>
+      <Button kind="secondary" onClick={onClose}>Cancel</Button>
+      <Button disabled={act.busy || !text.trim()} onClick={() => act.run(async () => setPreview(await api('/customers/import', { body: { rows: rows(), dry_run: true } })))}>
+        {act.busy ? 'Checking…' : count ? `Check ${count} rows` : 'Check'}
+      </Button>
+    </>
+  ) : (
+    <>
+      <Button kind="secondary" onClick={() => setPreview(null)}><IconArrowLeft /> Back</Button>
+      <Button
+        disabled={act.busy || preview.summary.error > 0 || preview.summary.new === 0}
+        onClick={() => act.run(async () => setDone(await api('/customers/import', { body: { rows: rows() } })))}
+      >
+        {act.busy ? 'Importing…' : `Import ${preview.summary.new} customers`}
+      </Button>
+    </>
+  );
+
   return (
-    <Modal open title="Import customers" onClose={onClose}>
+    <Modal
+      open
+      size="lg"
+      icon={<IconUpload />}
+      title="Import customers"
+      description="Adds the customer list only: ID, name, phone and notes. No sales or money. Nothing is saved until you confirm."
+      onClose={onClose}
+      footer={footer}
+    >
       <Alert>{act.error}</Alert>
       {done ? (
-        <div className="grid gap-4">
-          <Alert tone="good">Imported {done.summary.new} customers. Your next new customer will be {done.next_id_after}.</Alert>
-          <Button onClick={onDone}>Done</Button>
+        <div className="flex flex-col items-center py-6 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/10 text-3xl text-emerald-600 ring-1 ring-emerald-500/20">
+            <IconCheckCircle weight="fill" />
+          </div>
+          <p className="mt-4 font-display text-lg font-semibold text-slate-900">{done.summary.new} customers imported</p>
+          <p className="mt-1 text-sm text-slate-500">Your next new customer will be <span className="font-semibold text-slate-700">{done.next_id_after}</span>.</p>
         </div>
       ) : !preview ? (
-        <div className="grid gap-3">
-          <p className="text-sm text-slate-600">Only the customer list is imported (ID, name, phone, notes). No sales or money. Nothing is saved until you confirm.</p>
-          <Field label="Choose a CSV file">
-            <Input type="file" accept=".csv,text/csv" onChange={async (e) => setText(await (e.target.files?.[0]?.text() ?? Promise.resolve('')))} />
-          </Field>
-          <Field label="…or paste rows" hint="Columns: ID, Name, Phone, Notes">
-            <Textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={'SH01,Rida,3237888243,Old ID C01'} />
-          </Field>
-          <div className="flex justify-end gap-2">
-            <Button kind="secondary" onClick={onClose}>Cancel</Button>
-            <Button disabled={act.busy || !text.trim()} onClick={() => act.run(async () => setPreview(await api('/customers/import', { body: { rows: rows(), dry_run: true } })))}>
-              Check
-            </Button>
+        <div className="grid gap-5">
+          <label
+            onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+            onDragLeave={() => setDrag(false)}
+            onDrop={(e) => { e.preventDefault(); setDrag(false); loadFile(e.dataTransfer.files?.[0]); }}
+            className={`group flex cursor-pointer items-center gap-4 rounded-2xl border-[1.5px] border-dashed px-4 py-4 transition sm:px-5 ${
+              drag ? 'border-violet-500 bg-violet-500/10' : fileName ? 'border-violet-300 bg-violet-500/[0.04]' : 'border-slate-300/80 bg-white/40 hover:border-violet-400 hover:bg-violet-500/[0.04]'
+            }`}
+          >
+            <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => loadFile(e.target.files?.[0])} />
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-500/10 text-2xl text-violet-600 transition group-hover:scale-105">
+              <IconFileCsv />
+            </div>
+            <div className="min-w-0 flex-1">
+              {fileName ? (
+                <>
+                  <p className="truncate text-sm font-semibold text-slate-900">{fileName}</p>
+                  <p className="text-xs text-slate-500">{count} rows found · click to choose another file</p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold text-slate-900">Drop your CSV here, or <span className="text-violet-600 underline decoration-violet-300 underline-offset-2">browse</span></p>
+                  <p className="text-xs text-slate-500">A .csv file exported from your sheet</p>
+                </>
+              )}
+            </div>
+          </label>
+
+          <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <span className="h-px flex-1 bg-slate-200/80" /> or paste rows <span className="h-px flex-1 bg-slate-200/80" />
+          </div>
+
+          <div>
+            <Textarea
+              rows={6}
+              value={text}
+              onChange={(e) => { setText(e.target.value); setFileName(''); }}
+              placeholder={'SH01,Rida,3237888243,Old ID C01\nSH02,Hamza,3001234567,'}
+              className="resize-y font-mono text-[13px] leading-relaxed"
+            />
+            <p className="mt-2 flex gap-1.5 text-xs leading-relaxed text-slate-500">
+              <IconInfo className="mt-0.5 shrink-0 text-violet-500" />
+              <span>One customer per line in the order ID, Name, Phone, Notes. A header row is fine.</span>
+            </p>
           </div>
         </div>
       ) : (
-        <div className="grid gap-3">
-          <div className="flex flex-wrap gap-2 text-sm">
-            <Badge tone="green">{preview.summary.new} new</Badge>
-            <Badge>{preview.summary.skip} skipped</Badge>
-            <Badge tone="red">{preview.summary.error} problems</Badge>
-            <span className="text-slate-500">Next new customer after this: {preview.next_id_after}</span>
+        <div className="grid gap-4">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            {[
+              { n: preview.summary.new, l: 'New', c: 'text-emerald-600', b: 'bg-emerald-500/10 ring-emerald-500/15' },
+              { n: preview.summary.skip, l: 'Skipped', c: 'text-slate-600', b: 'bg-slate-500/10 ring-slate-500/15' },
+              { n: preview.summary.error, l: 'Problems', c: preview.summary.error ? 'text-rose-600' : 'text-slate-400', b: preview.summary.error ? 'bg-rose-500/10 ring-rose-500/15' : 'bg-slate-500/5 ring-slate-500/10' },
+            ].map((x) => (
+              <div key={x.l} className={`rounded-2xl px-3 py-2.5 ring-1 sm:px-4 ${x.b}`}>
+                <div className={`font-display text-xl font-semibold ${x.c}`}>{x.n}</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{x.l}</div>
+              </div>
+            ))}
           </div>
-          <div className="max-h-80 overflow-y-auto">
-            <Table head={['Row', 'ID', 'Name', 'Phone', '']}>
+          <p className="text-xs text-slate-500">Next new customer after this import: <span className="font-semibold text-slate-700">{preview.next_id_after}</span></p>
+          {preview.summary.error > 0 && (
+            <p className="flex items-center gap-1.5 rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-700">
+              <IconWarning className="shrink-0 text-sm" /> Fix the problem rows in your file, then check again.
+            </p>
+          )}
+          <div className="max-h-[42vh] overflow-auto rounded-2xl border border-slate-200/70 bg-white/40 px-2">
+            <Table head={['#', 'ID', 'Name', 'Phone', 'Status']}>
               {preview.rows.map((r: any) => (
                 <tr key={r.row} className={r.status === 'skip' ? 'text-slate-400' : ''}>
-                  <td className="px-2 py-1.5 text-xs">{r.row}</td>
-                  <td className="px-2 py-1.5 font-mono text-xs">{r.code}</td>
-                  <td className="px-2 py-1.5">{r.name}</td>
-                  <td className="px-2 py-1.5 text-xs">{r.phone}</td>
-                  <td className="px-2 py-1.5 text-right">
-                    <Badge tone={tone[r.status]}>{r.status === 'new' ? 'new' : r.status}</Badge>
-                    {r.message && r.status !== 'new' && <div className="text-[11px] text-slate-500">{r.message}</div>}
+                  <td className="px-2 py-2 text-xs text-slate-400">{r.row}</td>
+                  <td className="px-2 py-2 font-mono text-xs">{r.code}</td>
+                  <td className="px-2 py-2">{r.name}</td>
+                  <td className="px-2 py-2 text-xs">{r.phone}</td>
+                  <td className="px-2 py-2">
+                    <Badge tone={tone[r.status]}>{r.status}</Badge>
+                    {r.message && r.status !== 'new' && <div className="mt-0.5 text-[11px] text-slate-500">{r.message}</div>}
                   </td>
                 </tr>
               ))}
             </Table>
           </div>
-          <div className="flex justify-end gap-2">
-            <Button kind="secondary" onClick={() => setPreview(null)}>Back</Button>
-            <Button
-              disabled={act.busy || preview.summary.error > 0 || preview.summary.new === 0}
-              onClick={() => act.run(async () => setDone(await api('/customers/import', { body: { rows: rows() } })))}
-            >
-              Import {preview.summary.new} customers
-            </Button>
-          </div>
-          {preview.summary.error > 0 && <p className="text-xs text-rose-700">Fix the problem rows in your file, then check again.</p>}
         </div>
       )}
     </Modal>
