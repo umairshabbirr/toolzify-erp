@@ -7,6 +7,7 @@ import {
 import Inventory from './pages/Inventory.tsx';
 import './index.css';
 import { api, ApiError } from './api.ts';
+import { Button } from './ui.tsx';
 import Login from './pages/Login.tsx';
 import Dashboard from './pages/Dashboard.tsx';
 import Renewals from './pages/Renewals.tsx';
@@ -90,12 +91,30 @@ function NavItem({ to, label, icon, accent, onClick }: { to: string; label: stri
 
 function Shell() {
   const [me, setMe] = useState<{ data: { email: string; name: string; role: string; today: string } | null; error: string | null; out: boolean; loading: boolean }>({ data: null, error: null, out: false, loading: true });
+  const [offline, setOffline] = useState(false);
   const check = useCallback(() => {
     api('/me')
-      .then((data) => setMe({ data, error: null, out: false, loading: false }))
-      .catch((e: ApiError) => setMe({ data: null, error: e.message, out: e.status === 401, loading: false }));
+      .then((data) => {
+        setOffline(false);
+        setMe({ data, error: null, out: false, loading: false });
+      })
+      .catch((e: ApiError) => {
+        // A dropped connection is not a sign-out: keep trying quietly instead of showing a dead page.
+        if (e.status === 0) setOffline(true);
+        setMe({ data: null, error: e.message, out: e.status === 401, loading: false });
+      });
   }, []);
   useEffect(check, [check]);
+  useEffect(() => {
+    if (!offline) return;
+    const retry = () => check();
+    const t = setInterval(retry, 5000);
+    window.addEventListener('online', retry);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('online', retry);
+    };
+  }, [offline, check]);
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const theme = useTheme();
@@ -132,7 +151,18 @@ function Shell() {
         <Background />
         <div className="glass max-w-md rounded-3xl p-8 text-center">
           <img src="/icon.png" alt="Toolzify" className="mx-auto mb-4 h-14 w-14 rounded-2xl" />
-          <p className="text-sm text-rose-700">{me.error}</p>
+          {offline ? (
+            <>
+              <p className="font-display text-lg font-semibold text-slate-900">Reconnecting…</p>
+              <p className="mt-1 text-sm text-slate-600">The connection to the server dropped. Retrying automatically.</p>
+              <Button onClick={check} className="mt-5">Try now</Button>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-rose-700">{me.error}</p>
+              <Button kind="secondary" onClick={() => location.reload()} className="mt-5">Reload</Button>
+            </>
+          )}
         </div>
       </div>
     );
@@ -231,6 +261,14 @@ function Shell() {
       </main>
     </div>
   );
+}
+
+// Offline-safe reloads: the service worker answers page loads from its saved copy of the app
+// when the connection to Cloudflare is reset, instead of the browser's "This site can't be reached".
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
 }
 
 createRoot(document.getElementById('root')!).render(
