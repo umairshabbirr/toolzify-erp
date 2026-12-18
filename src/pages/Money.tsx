@@ -306,8 +306,13 @@ const FILTERS: [string, string][] = [
 
 function RecentEntries({ entries, onVoid }: { entries: any[] | null; onVoid: (e: any) => void }) {
   const [filter, setFilter] = useState('all');
-  const items = entryItems(entries, onVoid);
-  const shown = items && (filter === 'all' ? items : items.filter((it, i) => describeEntry(entries![i]).kind === filter));
+  const [showVoided, setShowVoided] = useState(false);
+  // A voided entry and the entry that cancels it add up to nothing, so they stay out of the list unless asked for.
+  const isVoidPair = (e: any) => !!e.voided_by || e.type === 'reversal';
+  const voidedCount = (entries ?? []).filter(isVoidPair).length;
+  const visible = entries && (showVoided ? entries : entries.filter((e) => !isVoidPair(e)));
+  const items = entryItems(visible, onVoid);
+  const shown = items && (filter === 'all' ? items : items.filter((it, i) => describeEntry(visible![i]).kind === filter));
   return (
     <Card
       title="Recent entries"
@@ -322,6 +327,13 @@ function RecentEntries({ entries, onVoid }: { entries: any[] | null; onVoid: (e:
       }
     >
       <TxList items={shown} empty="Nothing here yet." />
+      {voidedCount > 0 && (
+        <div className="mt-3 text-center">
+          <button onClick={() => setShowVoided((v) => !v)} className="text-xs font-semibold text-slate-500 hover:text-violet-700">
+            {showVoided ? 'Hide voided entries' : `Show voided entries (${voidedCount})`}
+          </button>
+        </div>
+      )}
     </Card>
   );
 }

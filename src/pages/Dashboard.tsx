@@ -142,7 +142,7 @@ export default function Dashboard() {
           </div>
 
           <Card className="mt-4 animate-rise" title="Recent activity" actions={<Link to="/money" className="text-xs font-semibold text-violet-700 hover:underline">All entries</Link>}>
-            <TxList items={entryItems(entries.data)?.map((it) => ({ ...it, details: undefined }))} empty="No transactions yet." dense />
+            <TxList items={entryItems(entries.data?.filter((e: any) => !e.voided_by && e.type !== 'reversal'))?.map((it) => ({ ...it, details: undefined }))} empty="No transactions yet." dense />
           </Card>
         </>
       )}

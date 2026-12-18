@@ -454,7 +454,7 @@ function TestMode() {
           open
           size="sm"
           title="Delete all test data?"
-          description={`Removes every sale, payment, expense, transfer and fund move dated before ${fmtDate(d.go_live_date)}. Customers, products, accounts, inventory and opening balances stay. This can't be undone.`}
+          description={`Removes every sale, payment, expense, transfer and fund move dated before ${fmtDate(d.go_live_date)}. Customers, products, accounts, inventory and opening balances stay, except voided opening balances, which go with the entries that cancel them. This can't be undone.`}
           onClose={() => setConfirming(false)}
           footer={
             <>

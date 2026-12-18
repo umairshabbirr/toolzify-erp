@@ -66,3 +66,17 @@ test('a month is always 30 days; expiry is worked out from start + duration on s
   const edited = await sales.updateSubscription(ctx, open.id, { start_date: '2026-12-05', duration_value: 1, duration_unit: 'year' });
   assert.equal(edited.expiry_date, '2027-12-05');
 });
+
+test('delete test data also removes a voided opening balance and its cancelling entry, but keeps live ones', async () => {
+  const db = freshDb() as any;
+  const ctx = Object.assign(ctxFor(db, '2026-12-20'), { role: 'owner' });
+  const ep = await setup.createAccount(ctx, { book: 'business', kind: 'money', name: 'Easypaisa' });
+  const bad = await setup.postOpeningBalances(ctx, { balances: [{ account_id: ep.id, amount: 800000 }] });
+  await setup.voidEntryGeneric(ctx, bad.entry_id, 'test data');
+  const good = await setup.postOpeningBalances(ctx, { balances: [{ account_id: ep.id, amount: 500000 }] });
+  assert.equal((await tm.testModeStatus(ctx)).counts.entries, 1);
+  await tm.resetTestData(ctx, { confirm: 'DELETE TEST DATA' });
+  const left = await all<any>(db, 'SELECT id, voided_by FROM journal_entries');
+  assert.deepEqual(left.map((e) => e.id), [good.entry_id]);
+  assert.equal(left[0].voided_by, null);
+});

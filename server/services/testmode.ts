@@ -1,6 +1,7 @@
 // Test mode: practice entries before go-live, and a one-step wipe of them.
 // Kept: customers, products, money accounts, funds, inventory accounts, settings, users, the activity log,
 // opening balances/receivables/subscriptions (dated on or after go-live, or carried-in subscriptions).
+// Voided opening entries (and the entries that cancel them) are removed: together they add up to nothing.
 import { AppError, all, audit, bad, one, stmt, type Ctx, type Stmt } from '../db.ts';
 import { getSetting } from './ledger.ts';
 
@@ -13,7 +14,7 @@ export async function testModeStatus(ctx: Ctx) {
     ? {
         sales: await n('SELECT COUNT(*) AS n FROM sales WHERE date < ?'),
         payments: await n('SELECT COUNT(*) AS n FROM payments WHERE date < ?'),
-        entries: await n("SELECT COUNT(*) AS n FROM journal_entries WHERE date < ? AND type NOT IN ('sale','payment','opening')"),
+        entries: await n("SELECT COUNT(*) AS n FROM journal_entries WHERE (date < ? AND type NOT IN ('sale','payment','opening')) OR (type = 'opening' AND voided_by IS NOT NULL AND ref_type IS NULL)"),
         fund_moves: await n('SELECT COUNT(*) AS n FROM fund_allocations WHERE date < ?'),
         refunds: await n('SELECT COUNT(*) AS n FROM refunds r JOIN sales s ON s.id = r.sale_id WHERE s.date < ?'),
       }
@@ -51,7 +52,7 @@ export async function resetTestData(ctx: Ctx, body: any) {
   const itemIds = await ids(`SELECT id FROM sale_items WHERE sale_id IN (${inList(saleIds)})`);
   const refundIds = await ids(`SELECT id FROM refunds WHERE sale_id IN (${inList(saleIds)}) OR refund_date < ?`, goLive);
   let entryIds = await ids(
-    `SELECT id FROM journal_entries WHERE (date < ? AND type <> 'opening') OR (ref_type = 'sale' AND ref_id IN (${inList(saleIds)})) OR (ref_type = 'payment' AND ref_id IN (${inList(payIds)})) OR (ref_type = 'refund' AND ref_id IN (${inList(refundIds)}))`,
+    `SELECT id FROM journal_entries WHERE (date < ? AND type <> 'opening') OR (type = 'opening' AND voided_by IS NOT NULL AND ref_type IS NULL) OR (ref_type = 'sale' AND ref_id IN (${inList(saleIds)})) OR (ref_type = 'payment' AND ref_id IN (${inList(payIds)})) OR (ref_type = 'refund' AND ref_id IN (${inList(refundIds)}))`,
     goLive,
   );
   // Voids of wiped entries go too, whatever their date.
