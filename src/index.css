@@ -222,10 +222,13 @@ h1, h2 { font-family: var(--font-display); letter-spacing: -0.02em; }
 .seg-on { background: #fff; color: #6d28d9; }
 .dark .seg-on { background: rgb(139 92 246 / 0.35); color: #fff; }
 
-/* Receipt: prints as a clean A4/letter page with its brand colours kept. */
+/* Receipt: prints as one compact page (148 mm wide, height set to fit by the page) with its brand colours kept.
+   A zero page margin stops the browser adding its own date, title and URL in the margins;
+   the sheet carries its own padding instead. */
 .receipt-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 @media print {
-  @page { margin: 12mm; }
+  @page { size: 148mm 210mm; margin: 0; }
+  html, body { background: #fff !important; }
   .receipt-page { background: #fff !important; padding: 0 !important; min-height: 0 !important; }
-  .receipt-sheet { box-shadow: none !important; border-radius: 0 !important; max-width: 640px !important; }
+  .receipt-sheet { box-shadow: none !important; border-radius: 0 !important; max-width: none !important; width: 100% !important; padding: 9mm 9mm 8mm !important; break-inside: avoid; }
 }
