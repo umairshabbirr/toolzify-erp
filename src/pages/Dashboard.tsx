@@ -62,11 +62,11 @@ export default function Dashboard() {
             <Card
               className="animate-rise lg:col-span-2"
               title={
-                <span className="flex items-center gap-2">
+                <span className="flex flex-wrap items-baseline gap-x-2">
                   Sales and business costs <span className="text-xs font-normal text-slate-500">last 12 months</span>
                 </span>
               }
-              actions={<Link to="/reports" className="inline-flex items-center gap-1 text-xs font-semibold text-violet-700 hover:underline">Full report <ArrowRight size={13} /></Link>}
+              actions={<Link to="/reports" className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-violet-700 hover:underline">Full report <ArrowRight size={13} /></Link>}
             >
               {trend.data ? <TrendChart rows={trend.data} /> : <Skeleton className="h-56" />}
             </Card>

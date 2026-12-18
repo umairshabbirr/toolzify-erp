@@ -18,26 +18,30 @@ export default function Products() {
         <Table head={['Product', 'Category', 'Type', 'Price', 'Cost', '']} empty="No products yet. Add the services you sell, like Netflix 1 month.">
           {(list.data ?? []).map((p) => (
             <tr key={p.id} className={p.archived_at ? 'text-slate-400' : ''}>
-              <td className="px-2 py-2 font-medium">
-                {p.name} {p.archived_at && <Badge>archived</Badge>}
-                {!p.archived_at && p.accounts_total === 0 && (
-                  <Link to={`/inventory?product=${p.id}&add=1`} className="ml-2 text-[11px] font-semibold text-indigo-600 hover:underline">+ Add account</Link>
-                )}
-                {p.accounts_total > 0 && (
-                  <Link to={`/inventory?product=${p.id}`} className="ml-2 inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-500/15">
-                    {p.accounts_available} of {p.accounts_total} account{p.accounts_total === 1 ? '' : 's'} available
-                  </Link>
-                )}
-                {!!p.shared_account && (
-                  <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-700" title="Cost recovery is tracked for this product">
-                    <IconUsers size={12} /> Shared · {p.seats_per_account} per account
-                  </span>
-                )}
+              <td className="px-2 py-2.5">
+                <div className="font-medium">{p.name} {p.archived_at && <Badge>archived</Badge>}</div>
+                {(!p.archived_at && p.accounts_total === 0) || p.accounts_total > 0 || !!p.shared_account ? (
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {!p.archived_at && p.accounts_total === 0 && (
+                      <Link to={`/inventory?product=${p.id}&add=1`} className="text-[11px] font-semibold text-indigo-600 hover:underline">+ Add account</Link>
+                    )}
+                    {p.accounts_total > 0 && (
+                      <Link to={`/inventory?product=${p.id}`} className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-500/15">
+                        {p.accounts_available} of {p.accounts_total} account{p.accounts_total === 1 ? '' : 's'} available
+                      </Link>
+                    )}
+                    {!!p.shared_account && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-700" title="Cost recovery is tracked for this product">
+                        <IconUsers size={12} /> Shared · {p.seats_per_account} per account
+                      </span>
+                    )}
+                  </div>
+                ) : null}
               </td>
-              <td className="px-2 py-2">{p.category}</td>
+              <td className="px-2 py-2 text-slate-600">{p.category || '—'}</td>
               <td className="px-2 py-2">{p.type === 'subscription' ? `${p.duration_value} ${p.duration_unit}${p.duration_value > 1 ? 's' : ''}` : 'No expiry'}</td>
-              <td className="px-2 py-2">{money(p.default_price)}</td>
-              <td className="px-2 py-2">{p.shared_account && p.account_cost != null ? <>{money(p.account_cost)} <span className="text-xs text-slate-500">per account</span></> : money(p.default_cost)}</td>
+              <td className="px-2 py-2 text-right">{money(p.default_price)}</td>
+              <td className="px-2 py-2 text-right">{p.shared_account && p.account_cost != null ? <>{money(p.account_cost)} <span className="text-xs text-slate-500">per account</span></> : money(p.default_cost)}</td>
               <td className="px-2 py-2 text-right">
                 <Button kind="ghost" onClick={() => setEdit(p)}>Edit</Button>
               </td>

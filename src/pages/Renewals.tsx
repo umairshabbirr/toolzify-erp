@@ -36,9 +36,9 @@ export default function Renewals() {
       <p className="mb-4 text-sm text-slate-600">
         Subscriptions are never marked renewed by themselves. Press <b>Renew</b> to record the renewal sale, or <b>Cancel</b> if the customer is not renewing.
       </p>
-      <div className="grid gap-4 lg:grid-cols-5">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {COLUMNS.map(([key, label]) => (
-          <div key={key}>
+          <div key={key} className="min-w-0">
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-700">{label}</h2>
               <Badge tone={key === 'overdue' ? 'red' : key === 'later' ? 'slate' : 'amber'}>{board.data?.[key]?.length ?? 0}</Badge>
@@ -50,38 +50,43 @@ export default function Renewals() {
                 return (
                   <Card key={s.id} className="!p-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <Link to={`/customers/${s.customer_id}`} className="text-sm font-medium text-slate-900 hover:underline">
+                      <div className="min-w-0">
+                        <Link to={`/customers/${s.customer_id}`} className="block truncate text-sm font-semibold text-slate-900 hover:underline">
                           {s.customer_code} {s.customer_name}
                         </Link>
-                        <div className="text-xs text-slate-600">{s.product_name}</div>
+                        <div className="truncate text-xs text-slate-600">{s.product_name}</div>
                       </div>
                       <Badge tone={statusTone[s.status]}>{s.days_left < 0 ? `${-s.days_left}d ago` : s.days_left === 0 ? 'today' : `${s.days_left}d`}</Badge>
                     </div>
-                    <div className="mt-2 text-xs text-slate-500">
-                      Expires {fmtDate(s.expiry_date)} · last price {money(s.price)}
-                      {s.inventory_code && <div className="font-mono font-semibold text-indigo-600">{s.inventory_code}</div>}
-                      {s.account_note && <div>Account: {s.account_note}</div>}
-                      {s.sale_total > s.sale_paid && <div className="text-rose-700">Unpaid: {money(s.sale_total - s.sale_paid)}</div>}
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1">
+                    <dl className="mt-2.5 space-y-0.5 text-xs">
+                      <div className="flex justify-between gap-2"><dt className="text-slate-500">Expires</dt><dd className="font-medium text-slate-800">{fmtDate(s.expiry_date)}</dd></div>
+                      <div className="flex justify-between gap-2"><dt className="text-slate-500">Last price</dt><dd className="text-slate-700">{money(s.price)}</dd></div>
+                      {s.sale_total > s.sale_paid && <div className="flex justify-between gap-2"><dt className="text-rose-700">Unpaid</dt><dd className="font-medium text-rose-700">{money(s.sale_total - s.sale_paid)}</dd></div>}
+                      {(s.inventory_code || s.account_note) && (
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-slate-500">Account</dt>
+                          <dd className="truncate">{s.inventory_code ? <span className="font-mono font-semibold text-indigo-600">{s.inventory_code}</span> : s.account_note}</dd>
+                        </div>
+                      )}
+                    </dl>
+                    <div className="mt-3 grid grid-cols-2 gap-1.5 text-xs font-semibold">
                       {link ? (
-                        <a href={link} target="_blank" rel="noreferrer" className="rounded-xl bg-[#059669] px-2.5 py-1 text-xs font-semibold text-[#fff] shadow-md shadow-emerald-600/25 transition hover:-translate-y-0.5">
+                        <a href={link} target="_blank" rel="noreferrer" className="flex h-8 items-center justify-center rounded-xl bg-[#059669] text-[#fff] shadow-md shadow-emerald-600/25 transition hover:-translate-y-0.5">
                           WhatsApp
                         </a>
                       ) : (
-                        <span className="text-xs text-slate-400">No number</span>
+                        <span className="flex h-8 items-center justify-center rounded-xl border border-dashed border-slate-300 font-medium text-slate-400" title="Add a phone or WhatsApp number on the customer">No number</span>
                       )}
                       <button
-                        className="brand-gradient rounded-xl px-2.5 py-1 text-xs font-semibold text-[#fff] shadow-md shadow-violet-700/25 transition hover:-translate-y-0.5"
+                        className="brand-gradient flex h-8 items-center justify-center rounded-xl text-[#fff] shadow-md shadow-violet-700/25 transition hover:-translate-y-0.5"
                         onClick={() => nav(`/sales/new?renew=${s.id}&customer=${s.customer_id}&product=${s.product_id ?? ''}&price=${s.price}`)}
                       >
                         Renew
                       </button>
-                      <button className="rounded-md border border-slate-300 px-2 py-1 text-xs" onClick={() => setEdit(s)}>
+                      <button className="flex h-8 items-center justify-center rounded-xl border border-slate-200 bg-white/50 text-slate-700 transition hover:bg-white" onClick={() => setEdit(s)}>
                         Edit
                       </button>
-                      <button className="rounded-md border border-rose-300 px-2 py-1 text-xs text-rose-700" onClick={() => setCancel(s)}>
+                      <button className="flex h-8 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/60 text-rose-700 transition hover:bg-rose-50" onClick={() => setCancel(s)}>
                         Cancel
                       </button>
                     </div>

@@ -35,7 +35,7 @@ export function SalesList() {
                 <Link className="text-violet-700 hover:underline" to={`/sales/${s.id}`}>
                   {s.number}
                 </Link>
-                {s.is_opening ? <Badge>opening</Badge> : null}
+                {s.is_opening ? <span className="ml-2"><Badge>opening</Badge></span> : null}
               </td>
               <td className="px-2 py-2">
                 {s.customer_code} {s.customer_name}
@@ -163,7 +163,7 @@ export function NewSale() {
     });
 
   return (
-    <Page title={renewId ? 'Renew subscription' : 'New sale'}>
+    <Page title={renewId ? 'Renew subscription' : 'New sale'} icon={<IconSales />} accent="indigo">
       <Alert>{a.error}</Alert>
       {renewId && <Alert tone="info">This sale renews an existing subscription. The new period starts the day after the old expiry (or today, if it already lapsed).</Alert>}
       <div className="grid gap-4 lg:grid-cols-3">
@@ -328,6 +328,8 @@ export function SaleDetail() {
   return (
     <Page
       title={s ? `Sale ${s.number}` : 'Sale'}
+      icon={<IconSales />}
+      accent="indigo"
       actions={
         s &&
         !s.voided_at && (
@@ -382,10 +384,10 @@ export function SaleDetail() {
                     <td className="space-x-2 whitespace-nowrap px-2 py-2 text-right">
                       {!p.voided_at && (
                         <>
-                          <Link className="text-violet-700 underline" to={`/receipt/${p.id}`} target="_blank">
+                          <Link className="font-semibold text-violet-700 hover:underline" to={`/receipt/${p.id}`} target="_blank">
                             Receipt
                           </Link>
-                          <button className="text-rose-700 underline" onClick={() => setVoidTarget({ kind: 'payment', id: p.id })}>
+                          <button className="font-semibold text-rose-700 hover:underline" onClick={() => setVoidTarget({ kind: 'payment', id: p.id })}>
                             Void
                           </button>
                         </>

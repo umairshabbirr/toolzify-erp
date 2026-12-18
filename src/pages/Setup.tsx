@@ -415,7 +415,7 @@ function TestMode() {
     <section id="test-mode" className={`mb-6 rounded-3xl border p-5 ${d.on ? 'border-amber-300/70 bg-amber-500/[0.07]' : 'glass'}`}>
       <Alert>{act.error || st.error}</Alert>
       <div className="flex flex-wrap items-start gap-4">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[min(100%,18rem)] flex-1">
           <div className="flex items-center gap-2">
             <h2 className="text-[15px] font-semibold text-slate-900">Test mode</h2>
             {d.on && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">On</span>}

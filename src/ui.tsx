@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { addDuration, api, fmtDate } from './api.ts';
 
@@ -28,15 +28,15 @@ export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
 export function Page({ title, subtitle, actions, children, icon, accent = 'violet' }: { title: string; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; icon?: ReactNode; accent?: Accent }) {
   return (
     <div className="mx-auto max-w-7xl animate-rise px-4 pb-10 pt-4 md:px-8 md:pt-6">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div className="flex items-center gap-3.5">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3.5">
           {icon && <div className={`hidden h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br text-[24px] text-[#fff] shadow-lg sm:flex ${accents[accent]}`}>{icon}</div>}
-          <div>
+          <div className="min-w-0">
             <h1 className="text-2xl font-semibold tracking-tight text-slate-900 md:text-[28px]">{title}</h1>
             {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}
           </div>
         </div>
-        <div className="no-print flex flex-wrap gap-2">{actions}</div>
+        {actions && <div className="page-actions no-print flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {children}
     </div>
@@ -45,11 +45,11 @@ export function Page({ title, subtitle, actions, children, icon, accent = 'viole
 
 export function Card({ title, children, className = '', actions }: { title?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode }) {
   return (
-    <section className={`glass rounded-3xl p-5 transition duration-300 ${className}`}>
+    <section className={`glass min-w-0 rounded-3xl p-5 transition duration-300 ${className}`}>
       {(title || actions) && (
-        <div className="mb-4 flex items-center justify-between gap-2">
+        <div className="card-head mb-4 flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-2">
           {title && <h2 className="text-[15px] font-semibold text-slate-800">{title}</h2>}
-          {actions}
+          {actions && <div className="card-actions flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
       )}
       {children}
@@ -113,9 +113,9 @@ export function Button({ kind = 'primary', className = '', ...props }: React.But
     primary: 'brand-gradient text-[#fff] shadow-lg shadow-violet-700/25 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-violet-700/30 disabled:opacity-50 disabled:hover:translate-y-0',
     secondary: 'glass text-slate-800 hover:-translate-y-0.5',
     danger: 'border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100',
-    ghost: 'text-violet-700 hover:bg-violet-50',
+    ghost: 'btn-ghost text-violet-700 hover:bg-violet-50',
   };
-  return <button className={`inline-flex items-center justify-center gap-1.5 rounded-2xl px-4 py-2 text-sm font-semibold transition duration-200 active:scale-[0.98] disabled:cursor-not-allowed ${kinds[kind]} ${className}`} {...props} />;
+  return <button className={`inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-4 py-2 text-sm font-semibold transition duration-200 active:scale-[0.98] disabled:cursor-not-allowed ${kinds[kind]} ${className}`} {...props} />;
 }
 
 export function Field({ label, children, hint, className = '' }: { label: string; children: ReactNode; hint?: ReactNode; className?: string }) {
@@ -130,8 +130,8 @@ export function Field({ label, children, hint, className = '' }: { label: string
 
 const inputCls =
   'w-full rounded-2xl border border-slate-200 bg-white/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-violet-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-violet-500/15 disabled:opacity-60';
-export const Input = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={`${inputCls} ${p.className ?? ''}`} />;
-export const Select = (p: React.SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={`${inputCls} ${p.className ?? ''}`} />;
+export const Input = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={`${inputCls} h-10 ${p.className ?? ''}`} />;
+export const Select = (p: React.SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={`${inputCls} h-10 ${p.className ?? ''}`} />;
 export const Textarea = (p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea rows={2} {...p} className={`${inputCls} ${p.className ?? ''}`} />;
 
 export function Alert({ children, tone = 'bad' }: { children: ReactNode; tone?: 'bad' | 'good' | 'info' }) {
@@ -149,7 +149,7 @@ export function Badge({ children, tone = 'slate' }: { children: ReactNode; tone?
     violet: 'bg-violet-100 text-violet-800',
     blue: 'bg-sky-100 text-sky-800',
   };
-  return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${tones[tone]}`}>{children}</span>;
+  return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${tones[tone]}`}>{children}</span>;
 }
 
 export function Skeleton({ className = '' }: { className?: string }) {
@@ -170,13 +170,28 @@ export const statusTone: Record<string, 'green' | 'amber' | 'red' | 'slate' | 'v
 
 export function Table({ head, children, empty }: { head: ReactNode[]; children: ReactNode; empty?: string }) {
   const rows = Array.isArray(children) ? children.flat().filter(Boolean) : children ? [children] : [];
+  const ref = useRef<HTMLTableElement>(null);
+  // Headers follow their column: a column whose cells are right-aligned (money) or
+  // centred gets a header aligned the same way, so labels sit over their numbers.
+  useLayoutEffect(() => {
+    const t = ref.current;
+    if (!t) return;
+    const ths = t.tHead?.rows[0]?.cells;
+    const first = t.tBodies[0]?.rows[0]?.cells;
+    if (!ths) return;
+    for (let i = 0; i < ths.length; i++) {
+      const td = first?.[i];
+      const align = td ? (td.classList.contains('text-right') ? 'right' : td.classList.contains('text-center') ? 'center' : 'left') : 'left';
+      ths[i].style.textAlign = align;
+    }
+  });
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="table-wrap -mx-1 overflow-x-auto px-1">
+      <table ref={ref} className="data-table w-full text-left text-sm">
         <thead>
           <tr className="border-b border-slate-200/70 text-[11px] uppercase tracking-wider text-slate-500">
             {head.map((h, i) => (
-              <th key={i} className="px-2 py-2.5 font-semibold">
+              <th key={i} className="whitespace-nowrap px-2 py-2.5 font-semibold">
                 {h}
               </th>
             ))}
@@ -327,7 +342,7 @@ export function DurationField({
       className={className}
       hint={expiry ? <span className="font-medium text-violet-700">Expires {fmtDate(expiry)}</span> : fallback}
     >
-      <div className="flex overflow-hidden rounded-2xl border border-slate-200 bg-white/70 transition focus-within:border-violet-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-violet-500/15">
+      <div className="flex h-10 overflow-hidden rounded-2xl border border-slate-200 bg-white/70 transition focus-within:border-violet-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-violet-500/15">
         <input
           type="number"
           min={1}
