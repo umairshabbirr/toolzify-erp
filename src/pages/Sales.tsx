@@ -84,7 +84,7 @@ export function NewSale() {
   ]);
   const [discount, setDiscount] = useState('');
   const [notes, setNotes] = useState('');
-  const [pay, setPay] = useState({ on: true, account_id: '', amount: '', fx_rate: '', method_note: '' });
+  const [pay, setPay] = useState({ account_id: '', amount: '', fx_rate: '', method_note: '' });
   const [newCustomer, setNewCustomer] = useState(false);
   const a = useAction();
 
@@ -141,14 +141,18 @@ export function NewSale() {
           };
         }),
       };
-      if (pay.on) {
-        const amount = pay.amount ? toMinor(pay.amount) : payAccount?.currency === 'USD' ? NaN : total;
-        if (isNaN(amount)) throw new Error('Enter the amount received');
+      {
+        const usd = payAccount?.currency === 'USD';
+        const amount = pay.amount.trim() ? toMinor(pay.amount) : usd ? NaN : total;
+        if (isNaN(amount)) throw new Error(usd ? 'Enter the amount received in USD (0 if nothing was paid yet)' : 'Enter a valid amount received');
+        if (amount < 0) throw new Error('Amount received can\'t be negative');
+        if (!usd && amount > total) throw new Error(`Amount received is more than the total (${money(total)})`);
         if (amount > 0) {
+          if (!pay.account_id) throw new Error('Choose the account the money was received in');
           body.payment = {
             account_id: Number(pay.account_id),
             amount,
-            fx_rate: payAccount?.currency === 'USD' ? toRate(pay.fx_rate) : undefined,
+            fx_rate: usd ? toRate(pay.fx_rate) : undefined,
             method_note: pay.method_note || undefined,
             date,
           };
@@ -265,34 +269,36 @@ export function NewSale() {
             </div>
           </Card>
           <Card title="Payment received now">
-            <label className="mb-3 flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={pay.on} onChange={(e) => setPay({ ...pay, on: e.target.checked })} /> Customer paid (fully or partly)
-            </label>
-            {pay.on && (
-              <div className="space-y-3">
-                <Field label="Received in">
-                  <Select value={pay.account_id} onChange={(e) => setPay({ ...pay, account_id: e.target.value })}>
-                    {moneyAccounts.map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.name} ({x.currency})
-                      </option>
-                    ))}
-                  </Select>
+            <div className="space-y-3">
+              <Field label="Received in">
+                <Select value={pay.account_id} onChange={(e) => setPay({ ...pay, account_id: e.target.value })}>
+                  {moneyAccounts.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name} ({x.currency})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={`Amount Received (${payAccount?.currency ?? 'PKR'})`}>
+                <Input
+                  inputMode="decimal"
+                  value={pay.amount}
+                  onChange={(e) => setPay({ ...pay, amount: e.target.value })}
+                  placeholder={payAccount?.currency === 'USD' ? 'Amount in USD' : `${(total / 100).toLocaleString('en-US')} (full payment)`}
+                />
+              </Field>
+              {payAccount?.currency === 'USD' && (
+                <Field label="Rate (PKR per 1 USD)">
+                  <Input inputMode="decimal" value={pay.fx_rate} onChange={(e) => setPay({ ...pay, fx_rate: e.target.value })} />
                 </Field>
-                <Field label={`Amount (${payAccount?.currency ?? 'PKR'})`} hint={payAccount?.currency === 'USD' ? undefined : 'Blank = full total'}>
-                  <Input inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} placeholder={payAccount?.currency === 'USD' ? '' : String(total / 100)} />
-                </Field>
-                {payAccount?.currency === 'USD' && (
-                  <Field label="Rate (PKR per 1 USD)">
-                    <Input inputMode="decimal" value={pay.fx_rate} onChange={(e) => setPay({ ...pay, fx_rate: e.target.value })} />
-                  </Field>
-                )}
+              )}
+              <PaySummary total={total} amount={pay.amount} usd={payAccount?.currency === 'USD'} />
+              {(pay.amount.trim() === '' || toMinorSafe(pay.amount) > 0) && (
                 <Field label="Reference (optional)">
                   <Input value={pay.method_note} onChange={(e) => setPay({ ...pay, method_note: e.target.value })} placeholder="Transaction ID" />
                 </Field>
-              </div>
-            )}
-            {!pay.on && <p className="text-xs text-slate-500">The full amount will show as owed until you record a payment.</p>}
+              )}
+            </div>
           </Card>
           <Button className="w-full py-3" disabled={a.busy || !moneyAccounts.length} onClick={submit}>
             {a.busy ? 'Saving…' : 'Save sale'}
@@ -534,4 +540,39 @@ function AccountChooser({ productId, customerId, renewal, value, profile, onChan
       )}
     </div>
   );
+}
+
+function toMinorSafe(v: string): number {
+  try {
+    const n = toMinor(v);
+    return isNaN(n) ? NaN : n;
+  } catch {
+    return NaN;
+  }
+}
+
+/** Live line under Amount Received: what will be recorded and what stays owed. */
+function PaySummary({ total, amount, usd }: { total: number; amount: string; usd: boolean }) {
+  if (total <= 0) return null;
+  const blank = amount.trim() === '';
+  if (usd) {
+    if (blank) return <p className="text-xs text-slate-500">Enter the USD amount, or 0 if nothing was paid yet. Anything not covered stays as an outstanding balance.</p>;
+    if (toMinorSafe(amount) === 0) return <SummaryLine tone="amber" text={`Unpaid. ${money(total)} goes to the customer's outstanding balance.`} />;
+    return <p className="text-xs text-slate-500">Converted to PKR at the rate above. Anything not covered stays as an outstanding balance.</p>;
+  }
+  const paid = blank ? total : toMinorSafe(amount);
+  if (isNaN(paid) || paid < 0) return <SummaryLine tone="rose" text="Enter a valid amount." />;
+  if (paid > total) return <SummaryLine tone="rose" text={`That's more than the total of ${money(total)}.`} />;
+  if (paid === total) return <SummaryLine tone="emerald" text={blank ? `Full payment of ${money(total)}. Enter 0 if the customer hasn't paid yet.` : 'Fully paid.'} />;
+  if (paid === 0) return <SummaryLine tone="amber" text={`Unpaid. ${money(total)} goes to the customer's outstanding balance.`} />;
+  return <SummaryLine tone="amber" text={`Partly paid. ${money(total - paid)} goes to the customer's outstanding balance.`} />;
+}
+
+function SummaryLine({ tone, text }: { tone: 'emerald' | 'amber' | 'rose'; text: string }) {
+  const cls = {
+    emerald: 'border-emerald-200/70 bg-emerald-50/70 text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-300',
+    amber: 'border-amber-200/70 bg-amber-50/70 text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-300',
+    rose: 'border-rose-200/70 bg-rose-50/70 text-rose-800 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-300',
+  }[tone];
+  return <p className={`rounded-xl border px-3 py-2 text-xs ${cls}`}>{text}</p>;
 }
