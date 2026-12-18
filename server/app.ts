@@ -10,6 +10,7 @@ import * as reports from './services/reports.ts';
 import * as inventory from './services/inventory.ts';
 import * as testmode from './services/testmode.ts';
 import * as refunds from './services/refunds.ts';
+import * as suppliers from './services/suppliers.ts';
 
 type Vars = { ctx: Ctx; role: string };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
@@ -145,6 +146,25 @@ app.post('/refunds', async (c) => c.json(await refunds.createRefund(c.get('ctx')
 app.post('/refunds/:id/approve', async (c) => c.json(await refunds.approveRefund(c.get('ctx'), id(c), await body(c))));
 app.post('/refunds/:id/reject', async (c) => c.json(await refunds.rejectRefund(c.get('ctx'), id(c), await body(c))));
 app.post('/refunds/:id/void', async (c) => c.json(await refunds.voidRefund(c.get('ctx'), id(c), await body(c))));
+
+// Suppliers, purchases and supplier payments
+app.get('/suppliers', async (c) => c.json(await suppliers.listSuppliers(c.get('ctx'), c.req.query('archived') === '1')));
+app.post('/suppliers', async (c) => c.json(await suppliers.createSupplier(c.get('ctx'), await body(c)), 201));
+app.get('/suppliers/:id', async (c) => c.json(await suppliers.getSupplier(c.get('ctx'), id(c))));
+app.put('/suppliers/:id', async (c) => c.json(await suppliers.updateSupplier(c.get('ctx'), id(c), await body(c))));
+app.get('/purchases', async (c) =>
+  c.json(await suppliers.listPurchases(c.get('ctx'), { from: c.req.query('from'), to: c.req.query('to'), status: c.req.query('status'), supplier_id: c.req.query('supplier_id') ? int(c.req.query('supplier_id'), 'supplier') : undefined })),
+);
+app.post('/purchases', async (c) => c.json(await suppliers.createPurchase(c.get('ctx'), await body(c)), 201));
+app.post('/opening-payables', async (c) => c.json(await suppliers.createOpeningPayable(c.get('ctx'), await body(c)), 201));
+app.get('/purchases/:id', async (c) => {
+  const ctx = c.get('ctx');
+  return c.json({ ...(await suppliers.getPurchase(ctx, id(c))), payments: await suppliers.listSupplierPayments(ctx, { purchase_id: id(c) }) });
+});
+app.post('/purchases/:id/payments', async (c) => c.json(await suppliers.paySupplier(c.get('ctx'), id(c), await body(c)), 201));
+app.post('/purchases/:id/void', async (c) => c.json(await suppliers.voidPurchase(c.get('ctx'), id(c), await body(c))));
+app.get('/supplier-payments', async (c) => c.json(await suppliers.listSupplierPayments(c.get('ctx'))));
+app.post('/supplier-payments/:id/void', async (c) => c.json(await suppliers.voidSupplierPayment(c.get('ctx'), id(c), await body(c))));
 
 // Subscriptions
 app.get('/subscriptions', async (c) =>

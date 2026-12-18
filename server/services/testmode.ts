@@ -14,11 +14,12 @@ export async function testModeStatus(ctx: Ctx) {
     ? {
         sales: await n('SELECT COUNT(*) AS n FROM sales WHERE date < ?'),
         payments: await n('SELECT COUNT(*) AS n FROM payments WHERE date < ?'),
-        entries: await n("SELECT COUNT(*) AS n FROM journal_entries WHERE (date < ? AND type NOT IN ('sale','payment','opening')) OR (type = 'opening' AND voided_by IS NOT NULL AND ref_type IS NULL)"),
+        entries: await n("SELECT COUNT(*) AS n FROM journal_entries WHERE (date < ? AND type NOT IN ('sale','payment','opening','purchase','supplier_payment')) OR (type = 'opening' AND voided_by IS NOT NULL AND ref_type IS NULL)"),
         fund_moves: await n('SELECT COUNT(*) AS n FROM fund_allocations WHERE date < ?'),
         refunds: await n('SELECT COUNT(*) AS n FROM refunds r JOIN sales s ON s.id = r.sale_id WHERE s.date < ?'),
+        purchases: await n('SELECT COUNT(*) AS n FROM purchases WHERE date < ?'),
       }
-    : { sales: 0, payments: 0, entries: 0, fund_moves: 0, refunds: 0 };
+    : { sales: 0, payments: 0, entries: 0, fund_moves: 0, refunds: 0, purchases: 0 };
   return { on, active, go_live_date: goLive, today: ctx.today, counts };
 }
 
@@ -51,8 +52,10 @@ export async function resetTestData(ctx: Ctx, body: any) {
   const payIds = await ids(`SELECT id FROM payments WHERE date < ? OR sale_id IN (${inList(saleIds)})`, goLive);
   const itemIds = await ids(`SELECT id FROM sale_items WHERE sale_id IN (${inList(saleIds)})`);
   const refundIds = await ids(`SELECT id FROM refunds WHERE sale_id IN (${inList(saleIds)}) OR refund_date < ?`, goLive);
+  const purchaseIds = await ids('SELECT id FROM purchases WHERE date < ?', goLive);
+  const supPayIds = await ids(`SELECT id FROM supplier_payments WHERE date < ? OR purchase_id IN (${inList(purchaseIds)})`, goLive);
   let entryIds = await ids(
-    `SELECT id FROM journal_entries WHERE (date < ? AND type <> 'opening') OR (type = 'opening' AND voided_by IS NOT NULL AND ref_type IS NULL) OR (ref_type = 'sale' AND ref_id IN (${inList(saleIds)})) OR (ref_type = 'payment' AND ref_id IN (${inList(payIds)})) OR (ref_type = 'refund' AND ref_id IN (${inList(refundIds)}))`,
+    `SELECT id FROM journal_entries WHERE (date < ? AND type <> 'opening') OR (type = 'opening' AND voided_by IS NOT NULL AND ref_type IS NULL) OR (ref_type = 'sale' AND ref_id IN (${inList(saleIds)})) OR (ref_type = 'payment' AND ref_id IN (${inList(payIds)})) OR (ref_type = 'refund' AND ref_id IN (${inList(refundIds)})) OR (ref_type = 'purchase' AND ref_id IN (${inList(purchaseIds)})) OR (ref_type = 'supplier_payment' AND ref_id IN (${inList(supPayIds)}))`,
     goLive,
   );
   // Voids of wiped entries go too, whatever their date.
@@ -71,6 +74,8 @@ export async function resetTestData(ctx: Ctx, body: any) {
     stmt(ctx.db, `DELETE FROM payments WHERE id IN (${inList(payIds)})`),
     stmt(ctx.db, `DELETE FROM sale_items WHERE id IN (${inList(itemIds)})`),
     stmt(ctx.db, `DELETE FROM sales WHERE id IN (${inList(saleIds)})`),
+    stmt(ctx.db, `DELETE FROM supplier_payments WHERE id IN (${inList(supPayIds)})`),
+    stmt(ctx.db, `DELETE FROM purchases WHERE id IN (${inList(purchaseIds)})`),
     stmt(ctx.db, `UPDATE journal_entries SET voided_by = NULL WHERE voided_by IN (${inList(entryIds)})`),
     stmt(ctx.db, `DELETE FROM journal_lines WHERE entry_id IN (${inList(entryIds)})`),
     stmt(ctx.db, `UPDATE journal_entries SET reversal_of = NULL WHERE id IN (${inList(entryIds)})`),
@@ -81,7 +86,9 @@ export async function resetTestData(ctx: Ctx, body: any) {
     stmt(ctx.db, "UPDATE sequences SET next_value = COALESCE((SELECT MAX(CAST(SUBSTR(number, 8) AS INTEGER)) FROM sales), 0) + 1 WHERE name = 'sale'"),
     stmt(ctx.db, "UPDATE sequences SET next_value = COALESCE((SELECT MAX(CAST(SUBSTR(number, 8) AS INTEGER)) FROM payments), 0) + 1 WHERE name = 'payment'"),
     stmt(ctx.db, "UPDATE sequences SET next_value = COALESCE((SELECT MAX(CAST(SUBSTR(number, 9) AS INTEGER)) FROM refunds), 0) + 1 WHERE name = 'refund'"),
-    audit(ctx, 'reset_test_data', 'system', null, before.counts, { before: goLive, sales: saleIds.length, payments: payIds.length, refunds: refundIds.length, entries: entryIds.length }),
+    stmt(ctx.db, "UPDATE sequences SET next_value = COALESCE((SELECT MAX(CAST(SUBSTR(number, 8) AS INTEGER)) FROM purchases), 0) + 1 WHERE name = 'purchase'"),
+    stmt(ctx.db, "UPDATE sequences SET next_value = COALESCE((SELECT MAX(CAST(SUBSTR(number, 9) AS INTEGER)) FROM supplier_payments), 0) + 1 WHERE name = 'supplier_payment'"),
+    audit(ctx, 'reset_test_data', 'system', null, before.counts, { before: goLive, sales: saleIds.length, payments: payIds.length, refunds: refundIds.length, purchases: purchaseIds.length, entries: entryIds.length }),
   ];
   await ctx.db.batch(s);
   return testModeStatus(ctx);

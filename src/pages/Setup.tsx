@@ -421,7 +421,7 @@ function TestMode() {
   const [typed, setTyped] = useState('');
   const d = st.data;
   if (!d || !d.go_live_date || d.today >= d.go_live_date) return null;
-  const total = d.counts.sales + d.counts.payments + d.counts.entries + d.counts.fund_moves;
+  const total = d.counts.sales + d.counts.payments + d.counts.entries + d.counts.fund_moves + (d.counts.purchases ?? 0);
   return (
     <section id="test-mode" className={`mb-6 rounded-3xl border p-5 ${d.on ? 'border-amber-300/70 bg-amber-500/[0.07]' : 'glass'}`}>
       <Alert>{act.error || st.error}</Alert>
@@ -438,7 +438,7 @@ function TestMode() {
           </p>
           {total > 0 && (
             <p className="mt-2 text-xs text-slate-500">
-              Test data now: {d.counts.sales} sales · {d.counts.payments} payments · {d.counts.entries} other entries · {d.counts.fund_moves} fund moves
+              Test data now: {d.counts.sales} sales · {d.counts.payments} payments · {d.counts.entries} other entries · {d.counts.fund_moves} fund moves · {d.counts.purchases ?? 0} purchases
             </p>
           )}
         </div>
@@ -454,7 +454,7 @@ function TestMode() {
           open
           size="sm"
           title="Delete all test data?"
-          description={`Removes every sale, payment, expense, transfer and fund move dated before ${fmtDate(d.go_live_date)}. Customers, products, accounts, inventory and opening balances stay, except voided opening balances, which go with the entries that cancel them. This can't be undone.`}
+          description={`Removes every sale, payment, purchase, expense, transfer and fund move dated before ${fmtDate(d.go_live_date)}. Customers, products, accounts, inventory and opening balances stay, except voided opening balances, which go with the entries that cancel them. This can't be undone.`}
           onClose={() => setConfirming(false)}
           footer={
             <>

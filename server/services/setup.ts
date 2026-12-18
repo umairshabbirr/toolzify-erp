@@ -121,6 +121,10 @@ export async function listEntries(ctx: Ctx, opts: { limit?: number; account_id?:
               WHEN 'payment' THEN (SELECT sale_id FROM payments WHERE id = e.ref_id)
               WHEN 'refund' THEN (SELECT sale_id FROM refunds WHERE id = e.ref_id)
             END AS sale_id,
+            CASE e.ref_type
+              WHEN 'purchase' THEN e.ref_id
+              WHEN 'supplier_payment' THEN (SELECT purchase_id FROM supplier_payments WHERE id = e.ref_id)
+            END AS purchase_id,
             (SELECT memo FROM journal_entries o WHERE o.id = e.reversal_of) AS reversed_memo,
             (SELECT type FROM journal_entries o WHERE o.id = e.reversal_of) AS reversed_type
        FROM journal_entries e ${where} ORDER BY e.date DESC, e.id DESC LIMIT ?`,
@@ -131,8 +135,8 @@ export async function listEntries(ctx: Ctx, opts: { limit?: number; account_id?:
   const ids = entries.map((e) => e.id);
   const lines = await all<any>(
     ctx.db,
-    `SELECT l.*, a.name AS account_name, a.kind AS account_kind, a.book, a.currency, c.name AS customer_name
-       FROM journal_lines l JOIN accounts a ON a.id = l.account_id LEFT JOIN customers c ON c.id = l.customer_id
+    `SELECT l.*, a.name AS account_name, a.kind AS account_kind, a.book, a.currency, c.name AS customer_name, su.name AS supplier_name
+       FROM journal_lines l JOIN accounts a ON a.id = l.account_id LEFT JOIN customers c ON c.id = l.customer_id LEFT JOIN suppliers su ON su.id = l.supplier_id
       WHERE l.entry_id IN (${ids.map(() => '?').join(',')}) ORDER BY l.id`,
     ...ids,
   );
@@ -143,7 +147,8 @@ export async function listEntries(ctx: Ctx, opts: { limit?: number; account_id?:
 export async function voidEntryGeneric(ctx: Ctx, id: number, reason: string | null) {
   const e = await one<any>(ctx.db, 'SELECT * FROM journal_entries WHERE id = ?', id);
   if (!e) throw notFound('Entry');
-  if (['sale', 'payment', 'refund'].includes(e.type)) throw bad('Void sales, payments and refunds from the sale page, so the customer balance stays right');
+  if (['sale', 'payment', 'refund'].includes(e.type) || (e.type === 'opening' && e.ref_type === 'sale')) throw bad('Void sales, payments and refunds from the sale page, so the customer balance stays right');
+  if (['purchase', 'supplier_payment'].includes(e.type) || e.ref_type === 'purchase') throw bad('Void purchases and supplier payments from the Suppliers page, so what you owe stays right');
   const r = await buildReversal(ctx, id, `Void: ${reason ?? e.memo ?? e.type}`);
   await ctx.db.batch([...r.stmts, audit(ctx, 'void', 'journal_entry', id, e, { reason, reversal_id: r.id })]);
   return { reversal_id: r.id };

@@ -195,9 +195,24 @@ export async function dashboard(ctx: Ctx) {
     `SELECT COUNT(*) AS n FROM sales s WHERE s.voided_at IS NULL AND s.total > COALESCE((SELECT SUM(pkr_amount) FROM payments WHERE sale_id = s.id AND voided_at IS NULL),0)
        + COALESCE((SELECT SUM(credit_amount) FROM refunds WHERE sale_id = s.id AND status = 'approved'),0)`,
   );
+  const ap = balances.find((a) => a.system_key === 'ap');
+  const unpaidPurchases = await one<{ n: number }>(
+    ctx.db,
+    'SELECT COUNT(*) AS n FROM purchases p WHERE p.voided_at IS NULL AND p.total > COALESCE((SELECT SUM(pkr_amount) FROM supplier_payments WHERE purchase_id = p.id AND voided_at IS NULL), 0)',
+  );
+  const in7 = new Date(Date.parse(ctx.today + 'T00:00:00Z') + 7 * 86400000).toISOString().slice(0, 10);
+  const expiringAccounts = await one<{ n: number }>(
+    ctx.db,
+    'SELECT COUNT(*) AS n FROM inventory_accounts WHERE archived_at IS NULL AND expiry_date IS NOT NULL AND expiry_date >= ? AND expiry_date <= ?',
+    ctx.today,
+    in7,
+  );
   return {
     today: ctx.today,
     month,
+    payables: -(ap?.pkr_balance ?? 0),
+    unpaid_purchases: unpaidPurchases!.n,
+    inventory_expiring_7: expiringAccounts!.n,
     accounts: money,
     business_money: sumBook('business'),
     personal_money: sumBook('personal'),

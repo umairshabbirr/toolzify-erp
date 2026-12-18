@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { fmtDate, money } from './api.ts';
-import { IconArrowRight, IconBank, IconCaretRight, IconCoins, IconIn, IconOut, IconReceipt, IconRefund } from './icons.tsx';
+import { IconArrowRight, IconBank, IconCaretRight, IconCoins, IconIn, IconOut, IconReceipt, IconRefund, IconTruck } from './icons.tsx';
 
 export type TxTone = 'in' | 'out' | 'sale' | 'neutral';
 export type TxStatusTone = 'green' | 'red' | 'amber' | 'violet' | 'sky' | 'slate';
@@ -151,6 +151,8 @@ export const ENTRY_LABEL: Record<string, string> = {
   owner_withdrawal: 'Owner withdrawal',
   owner_capital: 'Owner capital',
   reversal: 'Void',
+  purchase: 'Purchase',
+  supplier_payment: 'Supplier payment',
 };
 
 const abs = (l: any) => (l ? money(Math.abs(l.amount), l.currency) : '');
@@ -191,7 +193,21 @@ export function describeEntry(e: any): Omit<TxItem, 'key' | 'date'> & { kind: 'i
       return { ...base, kind: 'move', tone: 'neutral', icon: <IconBank />, title: <>Took money out of the business{out ? <>: {out.account_name} → {inn?.account_name ?? 'personal'}</> : null}</>, subtitle: e.memo ?? '', amount: abs(out), sign: '', status: st('Business → personal', 'sky') };
     case 'owner_capital':
       return { ...base, kind: 'move', tone: 'neutral', icon: <IconBank />, title: <>Put money into the business{out ? <>: {out.account_name} → {inn?.account_name ?? 'business'}</> : null}</>, subtitle: e.memo ?? '', amount: abs(out), sign: '', status: st('Personal → business', 'sky') };
+    case 'purchase': {
+      const sup = lines.find((l) => l.supplier_name)?.supplier_name;
+      const cat = other('expense');
+      return { ...base, kind: 'other', tone: 'neutral', icon: <IconTruck />, title: <>Bought from <b>{sup ?? 'supplier'}</b></>, subtitle: (e.memo ?? '').replace(/^Purchase\s+/, ''), amount: abs(cat), sign: '', status: st('Owed to supplier', 'amber') };
+    }
+    case 'supplier_payment': {
+      const sup = lines.find((l) => l.supplier_name)?.supplier_name;
+      return { ...base, kind: 'out', tone: 'out', icon: <IconTruck />, title: <>Paid <b>{sup ?? 'supplier'}</b> from {out?.account_name}</>, subtitle: ref.replace(/^Supplier payment\s+/, ''), amount: abs(out), sign: '−', status: st('Paid', 'red') };
+    }
     case 'opening': {
+      const sup = lines.find((l) => l.supplier_name)?.supplier_name;
+      if (sup || (cust && !moneyLines.length)) {
+        const owed = lines.find((l) => l.account_kind === (sup ? 'payable' : 'receivable'));
+        return { ...base, kind: 'other', tone: 'neutral', icon: <IconCoins />, title: sup ? <>You owed <b>{sup}</b> before go-live</> : <><b>{cust}</b> owed you before go-live</>, subtitle: 'Opening balance', amount: abs(owed), sign: '', status: st('Starting point', 'slate') };
+      }
       const total = moneyLines.filter((l) => l.amount > 0 && l.currency !== 'USD').reduce((t, l) => t + l.amount, 0);
       return { ...base, kind: 'other', tone: 'neutral', icon: <IconCoins />, title: <>Opening balances for {moneyLines.length} account{moneyLines.length === 1 ? '' : 's'}</>, subtitle: 'Starting amounts', amount: money(total), sign: '', status: st('Starting point', 'slate') };
     }
@@ -253,6 +269,10 @@ function entryFacts(e: any, d: ReturnType<typeof describeEntry>): [string, React
       return [...base, ['Customer', cust], ['Into', inn], ['Status', status]];
     case 'refund':
       return [...base, ['Customer', cust], ['From', out], ['Status', status]];
+    case 'purchase':
+      return [...base, ['Supplier', lines.find((l) => l.supplier_name)?.supplier_name], ['Category', lines.find((l) => l.account_kind === 'expense')?.account_name], ['Status', status]];
+    case 'supplier_payment':
+      return [...base, ['Supplier', lines.find((l) => l.supplier_name)?.supplier_name], ['From', out], ['Status', status]];
     case 'expense':
       return [...base, ['Category', cat], ['From', out], ['Status', status]];
     case 'income':
@@ -271,7 +291,7 @@ export function entryItems(entries: any[] | null | undefined, onVoid?: (e: any) 
   if (!entries) return null;
   return entries.map((e) => {
     const d = describeEntry(e);
-    const canVoid = onVoid && !e.voided_by && e.type !== 'reversal' && !['sale', 'payment', 'refund'].includes(e.type);
+    const canVoid = onVoid && !e.voided_by && e.type !== 'reversal' && !['sale', 'payment', 'refund', 'purchase', 'supplier_payment'].includes(e.type) && !(e.type === 'opening' && e.ref_type);
     return {
       ...d,
       key: e.id,
@@ -279,7 +299,9 @@ export function entryItems(entries: any[] | null | undefined, onVoid?: (e: any) 
       details: (
         <TxDetails
           facts={entryFacts(e, d)}
-          links={e.sale_id ? <Link to={`/sales/${e.sale_id}`} className={linkCls}>Open sale</Link> : undefined}
+          links={
+            e.sale_id ? <Link to={`/sales/${e.sale_id}`} className={linkCls}>Open sale</Link> : e.purchase_id ? <Link to={`/suppliers?purchase=${e.purchase_id}`} className={linkCls}>Open purchase</Link> : undefined
+          }
           onVoid={canVoid ? () => onVoid!(e) : undefined}
         />
       ),
@@ -348,6 +370,85 @@ export function paymentItem(p: any, opts: { onVoid?: (p: any) => void; showSale?
             {!voided && <Link to={`/receipt/${p.id}`} target="_blank" className={linkCls}>View receipt</Link>}
           </>
         }
+        voidLabel="Void payment"
+        onVoid={!voided && opts.onVoid ? () => opts.onVoid!(p) : undefined}
+      />
+    ),
+  };
+}
+
+// ---------------- Purchases and supplier payments ----------------
+
+/** A purchase from a supplier: what it cost and whether it's paid. */
+export function purchaseItem(p: any, opts: { onPay?: (p: any) => void; onVoid?: (p: any) => void; showSupplier?: boolean } = {}): TxItem {
+  const voided = !!p.voided_at;
+  const status: TxItem['status'] = voided
+    ? { label: 'Voided', tone: 'red' }
+    : p.due <= 0
+      ? { label: 'Paid', tone: 'green' }
+      : p.paid > 0
+        ? { label: `Partly paid · ${money(p.due)} owed`, tone: 'amber' }
+        : { label: `Unpaid · ${money(p.due)} owed`, tone: 'amber' };
+  return {
+    key: `pu${p.id}`,
+    date: p.date,
+    tone: 'neutral',
+    icon: <IconTruck />,
+    title: opts.showSupplier ? <>Bought from <b>{p.supplier_name}</b></> : <>{p.description}</>,
+    subtitle: <>{opts.showSupplier ? `${p.description} · ` : ''}{p.number}{p.account_code ? <span className="font-mono text-[11px] font-semibold text-indigo-600"> · {p.account_code}</span> : null}</>,
+    amount: money(p.total),
+    status,
+    faded: voided,
+    struck: voided,
+    actions: !voided && p.due > 0 && opts.onPay ? <button className="text-xs font-semibold text-violet-700 hover:underline" onClick={() => opts.onPay!(p)}>Pay supplier</button> : undefined,
+    details: (
+      <TxDetails
+        facts={[
+          ['Type', p.is_opening ? 'Owed from before go-live' : 'Purchase'],
+          ['Date', fmtDate(p.date)],
+          ['Amount', money(p.total)],
+          ['Supplier', p.supplier_name],
+          ['Category', p.category_name],
+          ['For', [p.product_name, p.account_code].filter(Boolean).join(' · ')],
+          ['Paid', money(p.paid)],
+          ['Status', status.label],
+          ['Void reason', voided ? p.void_reason : null],
+        ]}
+        voidLabel="Void purchase"
+        onVoid={!voided && p.paid <= 0 && opts.onVoid ? () => opts.onVoid!(p) : undefined}
+      />
+    ),
+  };
+}
+
+/** Money paid to a supplier: red, it left a money account. */
+export function supplierPaymentItem(p: any, opts: { onVoid?: (p: any) => void } = {}): TxItem {
+  const voided = !!p.voided_at;
+  const usd = p.currency === 'USD';
+  return {
+    key: `sp${p.id}`,
+    date: p.date,
+    tone: 'out',
+    icon: <IconOut />,
+    title: <>Paid <b>{p.supplier_name}</b> from {p.account_name}</>,
+    subtitle: <>For {p.purchase_number} · {p.number}{usd ? ` · ${money(p.amount, 'USD')}` : ''}</>,
+    amount: money(p.pkr_amount),
+    sign: '−',
+    status: voided ? { label: 'Voided', tone: 'red' } : { label: 'Paid', tone: 'green' },
+    faded: voided,
+    struck: voided,
+    details: (
+      <TxDetails
+        facts={[
+          ['Type', 'Supplier payment'],
+          ['Date', fmtDate(p.date)],
+          ['Amount', `−${money(p.pkr_amount)}${usd ? ` (${money(p.amount, 'USD')})` : ''}`],
+          ['From', p.account_name],
+          ['For', `${p.purchase_number} · ${p.purchase_description}`],
+          ['Reference', p.method_note],
+          ['Status', voided ? 'Voided' : 'Paid'],
+          ['Void reason', voided ? p.void_reason : null],
+        ]}
         voidLabel="Void payment"
         onVoid={!voided && opts.onVoid ? () => opts.onVoid!(p) : undefined}
       />

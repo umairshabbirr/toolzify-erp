@@ -46,5 +46,8 @@ export {
   CheckIcon as IconCheck,
   PencilSimpleIcon as IconEdit,
   ArrowCounterClockwiseIcon as IconRefund,
+  TruckIcon as IconTruck,
+  BellRingingIcon as IconBell,
+  ListChecksIcon as IconChecklist,
   IconContext,
 } from '@phosphor-icons/react';

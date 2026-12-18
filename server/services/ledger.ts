@@ -22,6 +22,7 @@ export interface LineInput {
   fx_rate?: number | null; // PKR per 1 unit * 10000 (USD lines)
   pkr_amount?: number; // optional explicit PKR value (USD lines), used to keep entries exactly balanced
   customer_id?: number | null;
+  supplier_id?: number | null;
   fund_id?: number | null;
   memo?: string | null;
 }
@@ -97,7 +98,7 @@ export async function buildEntry(ctx: Ctx, input: EntryInput, entryId?: number):
     stmts.push(
       stmt(
         ctx.db,
-        `INSERT INTO journal_lines (id, entry_id, account_id, amount, fx_rate, pkr_amount, customer_id, fund_id, memo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO journal_lines (id, entry_id, account_id, amount, fx_rate, pkr_amount, customer_id, supplier_id, fund_id, memo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         await ctx.alloc('journal_lines'),
         id,
         acc.id,
@@ -105,6 +106,7 @@ export async function buildEntry(ctx: Ctx, input: EntryInput, entryId?: number):
         rate,
         pkr,
         l.customer_id ?? null,
+        l.supplier_id ?? null,
         l.fund_id ?? null,
         l.memo ?? null,
       ),
@@ -127,9 +129,9 @@ export async function buildReversal(ctx: Ctx, entryId: number, memo: string): Pr
   if (!entry) throw notFound('Entry');
   if (entry.voided_by) throw bad('This entry is already voided');
   if (entry.type === 'reversal') throw bad('A reversal cannot be voided; record a new entry instead');
-  const lines = await all<{ account_id: number; amount: number; fx_rate: number | null; pkr_amount: number; customer_id: number | null; fund_id: number | null }>(
+  const lines = await all<{ account_id: number; amount: number; fx_rate: number | null; pkr_amount: number; customer_id: number | null; supplier_id: number | null; fund_id: number | null }>(
     ctx.db,
-    'SELECT account_id, amount, fx_rate, pkr_amount, customer_id, fund_id FROM journal_lines WHERE entry_id = ?',
+    'SELECT account_id, amount, fx_rate, pkr_amount, customer_id, supplier_id, fund_id FROM journal_lines WHERE entry_id = ?',
     entryId,
   );
   const built = await buildEntry(ctx, {
@@ -138,7 +140,7 @@ export async function buildReversal(ctx: Ctx, entryId: number, memo: string): Pr
     type: 'reversal',
     memo,
     reversal_of: entryId,
-    lines: lines.map((l) => ({ account_id: l.account_id, amount: -l.amount, pkr_amount: -l.pkr_amount, fx_rate: l.fx_rate, customer_id: l.customer_id, fund_id: l.fund_id })),
+    lines: lines.map((l) => ({ account_id: l.account_id, amount: -l.amount, pkr_amount: -l.pkr_amount, fx_rate: l.fx_rate, customer_id: l.customer_id, supplier_id: l.supplier_id, fund_id: l.fund_id })),
   });
   built.stmts.push(stmt(ctx.db, 'UPDATE journal_entries SET voided_by = ? WHERE id = ?', built.id, entryId));
   return built;

@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 're
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import {
-  IconActivity, IconClose, IconContext, IconCustomers, IconDashboard, IconFunds, IconMenu, IconMoney, IconMoon, IconPlus, IconProducts, IconRefund, IconRenewals, IconReports, IconSales, IconSearch, IconSetup, IconSignOut, IconSun, IconVault,
+  IconActivity, IconClose, IconContext, IconCustomers, IconDashboard, IconFunds, IconMenu, IconMoney, IconMoon, IconPlus, IconProducts, IconRefund, IconRenewals, IconReports, IconSales, IconSearch, IconSetup, IconSignOut, IconSun, IconTruck, IconVault,
 } from './icons.tsx';
 import Inventory from './pages/Inventory.tsx';
 import './index.css';
@@ -21,6 +21,7 @@ import Receipt from './pages/Receipt.tsx';
 import Funds from './pages/Funds.tsx';
 import Reports from './pages/Reports.tsx';
 import Refunds from './pages/Refunds.tsx';
+import { SuppliersList, SupplierDetail } from './pages/Suppliers.tsx';
 
 // Each section has its own accent colour (brand purple plus complementary hues).
 const NAV: [string, string, ReactNode, string][] = [
@@ -34,6 +35,7 @@ const NAV: [string, string, ReactNode, string][] = [
   ['/reports', 'Reports', <IconReports />, 'text-rose-500'],
   ['/products', 'Products', <IconProducts />, 'text-teal-500'],
   ['/inventory', 'Inventory', <IconVault />, 'text-indigo-500'],
+  ['/suppliers', 'Suppliers', <IconTruck />, 'text-orange-500'],
 ];
 const NAV_BOTTOM: [string, string, ReactNode, string][] = [
   ['/setup', 'Setup', <IconSetup />, 'text-slate-500'],
@@ -257,6 +259,8 @@ function Shell() {
           <Route path="/reports" element={<Reports />} />
           <Route path="/products" element={<Products />} />
           <Route path="/inventory" element={<Inventory />} />
+          <Route path="/suppliers" element={<SuppliersList />} />
+          <Route path="/suppliers/:id" element={<SupplierDetail />} />
           <Route path="/setup" element={<Setup />} />
           <Route path="/activity" element={<Activity />} />
           <Route path="*" element={<div className="p-8 text-sm text-slate-600">Page not found.</div>} />
