@@ -1,20 +1,73 @@
 // Tiny API client. All amounts travel as integers (paisa / cents).
 export class ApiError extends Error {
+  /** status 0 = the request never got an answer (connection dropped, reset or timed out). */
   constructor(message: string, public status = 0) {
     super(message);
   }
+  get network() {
+    return this.status === 0;
+  }
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const READ_TIMEOUT_MS = 20_000;
+const WRITE_TIMEOUT_MS = 45_000;
+// Waits between attempts for reads whose connection drops before any answer arrives.
+const READ_RETRY_DELAYS = [400, 1200, 3000];
+// Cloudflare edge answers that mean "try again in a moment", never sent by our own code for a real error.
+const TRANSIENT = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530]);
+
+async function once(path: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    return await fetch(`/api${path}`, { ...init, signal: ctl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Reads (GET) are retried automatically when the connection drops, resets or times out, or when
+ * Cloudflare answers with a temporary edge error, because repeating a read is always safe.
+ * Writes (POST/PUT/DELETE) are never retried automatically: if the connection drops we cannot know
+ * whether the server already saved it, and sending it again could record a sale or payment twice.
+ */
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    method: opts.method ?? (opts.body ? 'POST' : 'GET'),
+  const method = opts.method ?? (opts.body ? 'POST' : 'GET');
+  const isRead = method === 'GET';
+  const init: RequestInit = {
+    method,
     headers: opts.body ? { 'Content-Type': 'application/json' } : undefined,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
     credentials: 'same-origin',
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError((data as any).error ?? `Request failed (${res.status})`, res.status);
-  return data as T;
+    cache: 'no-store',
+  };
+  const delays = isRead ? READ_RETRY_DELAYS : [];
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await once(path, init, isRead ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
+    } catch {
+      if (attempt < delays.length) {
+        await sleep(delays[attempt]);
+        continue;
+      }
+      throw new ApiError(
+        isRead
+          ? 'Could not reach the server. Check your internet connection and try again.'
+          : 'The connection dropped before the server answered. Check the list before trying again, in case it was already saved.',
+        0,
+      );
+    }
+    if (isRead && TRANSIENT.has(res.status) && attempt < delays.length) {
+      await sleep(delays[attempt]);
+      continue;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError((data as any).error ?? `Request failed (${res.status})`, res.status);
+    return data as T;
+  }
 }
 
 /** "1,234.50" → 123450. Returns NaN for invalid input. */
