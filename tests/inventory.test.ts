@@ -86,3 +86,43 @@ test('shared account slots follow sales, renewals, voids and expiry', async () =
   await inv.releaseAssignment(ctx21, live.id, { reason: 'Left early' });
   assert.equal((await inv.listAccounts(ctx21))[0].used, 1);
 });
+
+test('Qty N of a slot-tracked product puts each unit on a different account', async () => {
+  const db = freshDb() as any;
+  const ctx = at(db, '2027-01-05');
+  const nf = await catalog.createProduct(ctx, { name: 'Netflix', type: 'subscription', duration_value: 1, duration_unit: 'month', default_price: 100000, shared_account: true, seats_per_account: 4, account_cost: 300000 });
+  const a1 = await inv.createAccount(ctx, { product_id: nf.id, login: 'a1@x.com' });
+  const a2 = await inv.createAccount(ctx, { product_id: nf.id, login: 'a2@x.com' });
+  const a3 = await inv.createAccount(ctx, { product_id: nf.id, login: 'a3@x.com' });
+  const ali = await catalog.createCustomer(ctx, { name: 'Ali' });
+  const sara = await catalog.createCustomer(ctx, { name: 'Sara' });
+
+  // Qty 3, automatic: 3 lines, 3 subscriptions, 3 different accounts.
+  const s = await sales.createSale(ctx, { customer_id: ali.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 3, unit_price: 100000, duration_value: 1, duration_unit: 'month', accounts: ['auto', 'auto', 'auto'], profile_names: ['P1', 'P2', 'P3'] }] });
+  assert.equal(s.total, 300000);
+  assert.equal(s.subscriptions.length, 3);
+  assert.equal(new Set(s.accounts.map((x: any) => x.account_id)).size, 3);
+  assert.deepEqual(s.accounts.map((x: any) => x.profile_name), ['P1', 'P2', 'P3']);
+  const detail = await sales.getSale(ctx, s.id);
+  assert.equal(detail.items.length, 3);
+  assert.ok(detail.items.every((it: any) => it.qty === 1 && it.line_total === 100000 && it.account_code));
+  assert.ok(s.subscriptions.every((x: any) => x.expiry_date === '2027-02-05'), 'qty does not stretch the duration');
+
+  // A chosen account plus an automatic one: the auto pick skips the chosen one.
+  const s2 = await sales.createSale(ctx, { customer_id: sara.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, unit_price: 100000, accounts: [a2.id, 'auto'] }] });
+  const ids = s2.accounts.map((x: any) => x.account_id);
+  assert.equal(ids[0], a2.id);
+  assert.notEqual(ids[1], a2.id);
+
+  // The same account twice in one sale is refused.
+  await assert.rejects(sales.createSale(ctx, { customer_id: sara.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, accounts: [a1.id, a1.id] }] }), /already used for another unit/);
+  // More units than accounts: refused before anything is saved.
+  const before = (await all<any>(db, 'SELECT COUNT(*) AS n FROM sales'))[0].n;
+  await assert.rejects(sales.createSale(ctx, { customer_id: sara.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 4, accounts: ['auto', 'auto', 'auto', 'auto'] }] }), /4 units need 4 different accounts.*only 3 accounts have/);
+  assert.equal((await all<any>(db, 'SELECT COUNT(*) AS n FROM sales'))[0].n, before);
+  // "No account" units are allowed.
+  const s3 = await sales.createSale(ctx, { customer_id: sara.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, accounts: [null, null] }] });
+  assert.equal(s3.accounts.length, 0);
+  assert.equal(s3.subscriptions.length, 2);
+  void a3;
+});

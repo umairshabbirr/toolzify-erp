@@ -1,7 +1,7 @@
 // Sales, payments (receipts) and subscriptions.
 // A sale only creates an amount owed. Money arrives only through a payment.
 import { addDuration, all, audit, bad, date, daysBetween, int, notFound, one, stmt, str, type Ctx, type Stmt } from '../db.ts';
-import { assignmentOfSubscription, buildAssignment } from './inventory.ts';
+import { accountCount, assignmentOfSubscription, buildAssignment, pickAccounts } from './inventory.ts';
 import { assertOperatingDate, buildEntry, buildReversal, getAccount, getSetting, nextNumber, pkrOf, systemAccount } from './ledger.ts';
 
 const year = (d: string) => d.slice(0, 4);
@@ -98,6 +98,9 @@ export async function createSale(ctx: Ctx, body: any) {
   const assigned: any[] = [];
   const taken = new Map<number, Set<number>>();
   let subtotal = 0;
+  // Accounts already given to a unit in this sale, per product: each unit of a product gets its own account.
+  const usedInSale = new Map<number, Set<number>>();
+  let renewalUsed = false;
   for (const [i, it] of body.items.entries()) {
     const product = it.product_id ? await one<any>(ctx.db, 'SELECT * FROM products WHERE id = ?', int(it.product_id, 'Product')) : null;
     if (it.product_id && !product) throw notFound('Product');
@@ -105,63 +108,103 @@ export async function createSale(ctx: Ctx, body: any) {
     const description = str(it.description, 'Item description', { max: 200 }) ?? product?.name;
     if (!description) throw bad(`Item ${i + 1} needs a product or description`);
     const qty = int(it.qty ?? 1, 'Quantity', { min: 1 });
+    if (qty > 100) throw bad('Quantity must be 100 or fewer');
     const unit_price = int(it.unit_price ?? product?.default_price, 'Price', { min: 0 });
-    const line_total = qty * unit_price;
-    subtotal += line_total;
+    subtotal += qty * unit_price;
     // Warranty: typed on the sale item, else the product's default. Blank/null = no warranty.
     const wRaw = it.warranty_days;
     const warranty_days = wRaw === undefined ? (product?.warranty_days ?? null) : wRaw === null || wRaw === '' ? null : int(wRaw, 'Warranty days', { min: 0 });
     if (warranty_days !== null && warranty_days > 3660) throw bad('Warranty must be 3660 days or fewer');
-    const itemId = await ctx.alloc('sale_items');
-    items.push({ id: itemId, product_id: product?.id ?? null, description, qty, unit_price, line_total, warranty_days });
-    let subId: number | null = null;
-    if (product?.type === 'subscription') {
-      let start = it.start_date ? date(it.start_date, 'Start date') : d;
-      if (renewFrom && !it.start_date && renewFrom.product_id === product.id) {
-        // Renewal continues from the old expiry; if it already lapsed, from the sale date.
-        const nextDay = addDuration(renewFrom.expiry_date, 1, 'day');
-        start = nextDay > d ? nextDay : d;
-      }
-      // Expiry = start + duration (as chosen on the sale, else the product's default × qty). A typed expiry date still wins.
-      const expiry = it.expiry_date
-        ? date(it.expiry_date, 'Expiry date')
-        : it.duration_value
-          ? addDuration(start, int(it.duration_value, 'Duration', { min: 1 }), durationUnit(it.duration_unit))
-          : addDuration(start, product.duration_value * qty, product.duration_unit);
-      if (expiry < start) throw bad('Expiry is before start');
-      subId = await ctx.alloc('subscriptions');
-      subs.push({
-        id: subId,
-        sale_item_id: itemId,
-        product_id: product.id,
-        product_name: product.name,
-        start_date: start,
-        expiry_date: expiry,
-        price: line_total,
-        account_note: str(it.account_note, 'Account / screen', { max: 120 }),
-      });
-    }
-    // Which inventory account (and slot) this customer gets. A renewal keeps the old account unless told otherwise.
-    const isRenewalItem = !!renewFrom && product?.id === renewFrom.product_id;
+
+    // A subscription sold with Qty N is N separate subscriptions (one per account/slot), each its own sale line,
+    // so every unit has its own expiry, slot, renewal and refund. Other products keep one line with the quantity.
+    const isSub = product?.type === 'subscription';
+    const units = isSub ? qty : 1;
+    const lineQty = isSub ? 1 : qty;
+
+    // Account choice per unit: an id, 'auto' (next free account), 'keep' (renewal: same as before) or null (none).
+    const norm = (v: any) => (v === 'auto' || v === 'keep' ? v : v === null || v === '' || v === undefined ? null : int(v, 'Account'));
+    const isRenewalItem = !!renewFrom && !renewalUsed && product?.id === renewFrom.product_id;
     const prev = isRenewalItem ? await assignmentOfSubscription(ctx, renewFrom.id) : null;
-    const accountId = it.inventory_account_id !== undefined ? it.inventory_account_id : prev?.account_id;
-    if (accountId) {
-      if (!product) throw bad('Pick a product before choosing an account');
+    let specs: any[];
+    if (Array.isArray(it.accounts)) specs = Array.from({ length: units }, (_, k) => norm(k < it.accounts.length ? it.accounts[k] : 'auto'));
+    else if (it.inventory_account_id !== undefined) {
+      const first = norm(it.inventory_account_id);
+      specs = Array.from({ length: units }, (_, k) => (k === 0 ? first : first === null ? null : 'auto'));
+    } else specs = Array.from({ length: units }, (_, k) => (k === 0 && prev ? 'keep' : null));
+    const profiles: any[] = Array.isArray(it.profile_names) ? it.profile_names : [it.profile_name];
+    if (specs.some((x) => x !== null) && !product) throw bad('Pick a product before choosing an account');
+    if (product && specs.some((x) => x === 'auto') && (await accountCount(ctx, product.id)) === 0) {
+      specs = specs.map((x) => (x === 'auto' ? null : x)); // nothing in inventory for this product: no slot to give
+    }
+    if (product && !usedInSale.has(product.id)) usedInSale.set(product.id, new Set());
+    const used = product ? usedInSale.get(product.id)! : new Set<number>();
+
+    const unitRows: { itemId: number; subId: number | null; renewal: boolean }[] = [];
+    for (let k = 0; k < units; k++) {
+      const itemId = await ctx.alloc('sale_items');
+      items.push({ id: itemId, product_id: product?.id ?? null, description, qty: lineQty, unit_price, line_total: lineQty * unit_price, warranty_days });
+      let subId: number | null = null;
+      const renewal = isRenewalItem && k === 0;
+      if (isSub) {
+        let start = it.start_date ? date(it.start_date, 'Start date') : d;
+        if (renewal && !it.start_date) {
+          // Renewal continues from the old expiry; if it already lapsed, from the sale date.
+          const nextDay = addDuration(renewFrom.expiry_date, 1, 'day');
+          start = nextDay > d ? nextDay : d;
+        }
+        // Expiry = start + duration (as chosen on the sale, else the product's). A typed expiry date still wins.
+        const expiry = it.expiry_date
+          ? date(it.expiry_date, 'Expiry date')
+          : it.duration_value
+            ? addDuration(start, int(it.duration_value, 'Duration', { min: 1 }), durationUnit(it.duration_unit))
+            : addDuration(start, product.duration_value, product.duration_unit);
+        if (expiry < start) throw bad('Expiry is before start');
+        subId = await ctx.alloc('subscriptions');
+        subs.push({
+          id: subId,
+          sale_item_id: itemId,
+          product_id: product.id,
+          product_name: product.name,
+          start_date: start,
+          expiry_date: expiry,
+          price: lineQty * unit_price,
+          account_note: str(Array.isArray(it.account_notes) ? it.account_notes[k] : it.account_note, 'Account / screen', { max: 120 }),
+          renewal,
+        });
+      }
+      unitRows.push({ itemId, subId, renewal });
+    }
+    if (isRenewalItem) renewalUsed = true;
+
+    // Chosen accounts first (so they're reserved), then the automatic ones from what is left.
+    const assignOne = async (k: number, accountId: number, replaces: any) => {
       const a = await buildAssignment(
         ctx,
-        {
-          accountId: Number(accountId),
-          productId: product.id,
-          customerId: customer.id,
-          subscriptionId: subId,
-          saleItemId: itemId,
-          profileName: it.profile_name !== undefined ? it.profile_name : prev?.profile_name,
-          replaces: prev && prev.account_id === Number(accountId) ? { subscriptionId: renewFrom.id, slot: prev.slot_no } : null,
-        },
+        { accountId, productId: product.id, customerId: customer.id, subscriptionId: unitRows[k].subId, saleItemId: unitRows[k].itemId, profileName: profiles[k] ?? (k === 0 && specs[k] === 'keep' ? prev?.profile_name : undefined), replaces },
         taken,
       );
+      used.add(accountId);
       assignStmts.push(...a.stmts);
       assigned.push(a.row);
+    };
+    for (let k = 0; k < units; k++) {
+      let spec = specs[k];
+      if (spec === 'keep') {
+        if (!prev) { specs[k] = 'auto'; continue; }
+        spec = prev.account_id;
+      }
+      if (typeof spec !== 'number') continue;
+      if (used.has(spec)) {
+        const acc = await one<any>(ctx.db, 'SELECT code FROM inventory_accounts WHERE id = ?', spec);
+        throw bad(`${acc?.code ?? 'That account'} is already used for another unit of ${product.name} in this sale. Each unit needs its own account.`);
+      }
+      await assignOne(k, spec, prev && unitRows[k].renewal && prev.account_id === spec ? { subscriptionId: renewFrom.id, slot: prev.slot_no } : null);
+    }
+    const autoUnits = specs.map((x, k) => (x === 'auto' ? k : -1)).filter((k) => k >= 0);
+    if (autoUnits.length) {
+      const picked = await pickAccounts(ctx, { productId: product.id, productName: product.name, customerId: customer.id, n: autoUnits.length, exclude: used }, taken);
+      for (const [j, k] of autoUnits.entries()) await assignOne(k, picked[j], null);
     }
   }
   const discount = int(body.discount ?? 0, 'Discount', { min: 0 });
@@ -200,7 +243,7 @@ export async function createSale(ctx: Ctx, body: any) {
     stmts.push(...entry.stmts, stmt(ctx.db, 'UPDATE sales SET journal_entry_id = ? WHERE id = ?', entry.id, saleId));
   }
   for (const s of subs) {
-    const isRenewal = renewFrom && renewFrom.product_id === s.product_id;
+    const isRenewal = !!s.renewal;
     stmts.push(
       stmt(
         ctx.db,

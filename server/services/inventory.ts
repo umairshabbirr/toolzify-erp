@@ -253,3 +253,28 @@ export async function buildAssignment(
 export async function assignmentOfSubscription(ctx: Ctx, subscriptionId: number) {
   return one<any>(ctx.db, 'SELECT * FROM account_assignments WHERE subscription_id = ? AND released_at IS NULL ORDER BY id DESC LIMIT 1', subscriptionId);
 }
+
+/**
+ * Picks `n` different accounts of a product that each still have a free slot, for the units of a sale.
+ * Skips accounts already used in this sale (`exclude`) and slots reserved earlier in the same request (`taken`).
+ * Fills accounts that are already partly used first, and avoids putting a customer twice on one account.
+ */
+export async function pickAccounts(ctx: Ctx, o: { productId: number; productName: string; customerId: number; n: number; exclude: Set<number> }, taken: Map<number, Set<number>>) {
+  if (o.n <= 0) return [];
+  const list = await listAccounts(ctx, { product_id: o.productId });
+  const free = (a: any) => a.free - (taken.get(a.id)?.size ?? 0);
+  const ok = list.filter((a) => a.status !== 'expired' && !o.exclude.has(a.id) && free(a) > 0);
+  const mine = (a: any) => (a.assignments.some((x: any) => x.customer_id === o.customerId) ? 1 : 0);
+  ok.sort((a, b) => mine(a) - mine(b) || free(a) - free(b) || a.code.localeCompare(b.code));
+  if (ok.length < o.n) {
+    const have = ok.length === 0 ? 'none has' : ok.length === 1 ? 'only 1 account has' : `only ${ok.length} accounts have`;
+    throw bad(`${o.productName}: ${o.n} unit${o.n === 1 ? '' : 's'} need ${o.n} different account${o.n === 1 ? '' : 's'} with a free slot, but ${have} one. Add accounts in Inventory or lower the quantity.`);
+  }
+  return ok.slice(0, o.n).map((a) => a.id as number);
+}
+
+/** How many accounts a product has in inventory (any state), to know whether slot tracking applies. */
+export async function accountCount(ctx: Ctx, productId: number) {
+  const r = await one<{ n: number }>(ctx.db, 'SELECT COUNT(*) AS n FROM inventory_accounts WHERE product_id = ? AND archived_at IS NULL', productId);
+  return r?.n ?? 0;
+}
