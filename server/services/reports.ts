@@ -1,6 +1,6 @@
 // Release 2: funds, USD rates, month lock, reports.
 import { all, audit, bad, date, int, notFound, one, str, stmt, type Ctx } from '../db.ts';
-import { accountBalances, assertNotLocked, getSetting } from './ledger.ts';
+import { accountBalances, assertNotLocked, assertOperatingDate, getSetting } from './ledger.ts';
 
 const RATE_SCALE = 10000;
 
@@ -68,8 +68,7 @@ export function splitByPercent(amount: number, funds: { id: number; percent_bp: 
 /** Put money into funds (split by %, or chosen amounts), or move between funds (amounts summing to 0). */
 export async function allocate(ctx: Ctx, body: any) {
   const d = date(body.date ?? ctx.today, 'Date');
-  const goLive = await getSetting(ctx, 'go_live_date');
-  if (goLive && d < goLive) throw bad(`Dates before ${goLive} can't be recorded here`);
+  await assertOperatingDate(ctx, d); // same rule as every other entry: blocked before go-live unless test mode is on
   await assertNotLocked(ctx, d);
   const summary = await fundSummary(ctx);
   const active = summary.funds.filter((f: any) => !f.archived_at);

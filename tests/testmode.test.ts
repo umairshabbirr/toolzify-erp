@@ -80,3 +80,15 @@ test('delete test data also removes a voided opening balance and its cancelling 
   assert.deepEqual(left.map((e) => e.id), [good.entry_id]);
   assert.equal(left[0].voided_by, null);
 });
+
+test('fund allocations follow test mode like every other entry', async () => {
+  const db = freshDb() as any;
+  const ctx = Object.assign(ctxFor(db, '2026-12-20'), { role: 'owner' });
+  const reports = await import('../server/services/reports.ts');
+  const np = await setup.createAccount(ctx, { book: 'personal', kind: 'money', name: 'Nayapay' });
+  await setup.postOpeningBalances(ctx, { balances: [{ account_id: np.id, amount: 500000 }] });
+  await reports.allocate(ctx, { amount: 100000, date: '2026-12-20' });
+  assert.equal((await tm.testModeStatus(ctx)).counts.fund_moves > 0, true);
+  await tm.setTestMode(ctx, { on: false });
+  await assert.rejects(reports.allocate(ctx, { amount: 100000, date: '2026-12-20' }), /history/);
+});
