@@ -348,18 +348,29 @@ export function SaleDetail() {
           <div className="space-y-4 lg:col-span-2">
             {s.voided_at && <Alert>Voided: {s.void_reason}</Alert>}
             <Card title="Items">
-              <Table head={['Item', 'Qty', 'Price', 'Total']}>
-                {s.items.map((it: any) => (
+              <Table head={s.subscriptions.length ? ['Item', 'Expires', 'Remaining', 'Qty', 'Price', 'Total'] : ['Item', 'Qty', 'Price', 'Total']}>
+                {itemsWithSubs(s).map(({ it, sub }) => (
                   <tr key={it.id}>
-                    <td className="px-2 py-2">
-                      {it.description}
-                      {it.account_code && (
-                        <Link to={`/inventory?product=${it.product_id}`} className="ml-2 inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-700">
-                          {it.account_code}{it.slot_no ? ` · slot ${it.slot_no}` : ''}{it.profile_name ? ` · ${it.profile_name}` : ''}
-                        </Link>
+                    <td className="px-2 py-2.5">
+                      <div className="font-medium text-slate-900">{it.description}</div>
+                      {(it.account_code || sub?.account_note) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {it.account_code && (
+                            <Link to={`/inventory?product=${it.product_id}`} className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-700">
+                              {it.account_code}{it.slot_no ? ` · slot ${it.slot_no}` : ''}{it.profile_name ? ` · ${it.profile_name}` : ''}
+                            </Link>
+                          )}
+                          {sub?.account_note && <span className="text-xs text-slate-500">{sub.account_note}</span>}
+                        </div>
                       )}
                     </td>
-                    <td className="px-2 py-2">{it.qty}</td>
+                    {s.subscriptions.length > 0 && (
+                      <>
+                        <td className="px-2 py-2">{sub ? fmtDate(sub.expiry_date) : <span className="text-slate-400">—</span>}</td>
+                        <td className="px-2 py-2">{sub ? <Remaining sub={sub} /> : <span className="text-slate-400">—</span>}</td>
+                      </>
+                    )}
+                    <td className="px-2 py-2 text-center">{it.qty}</td>
                     <td className="px-2 py-2 text-right">{money(it.unit_price)}</td>
                     <td className="px-2 py-2 text-right">{money(it.line_total)}</td>
                   </tr>
@@ -397,20 +408,6 @@ export function SaleDetail() {
                 ))}
               </Table>
             </Card>
-            {s.subscriptions.length > 0 && (
-              <Card title="Subscriptions from this sale">
-                <Table head={['Product', 'Starts', 'Expires', 'Account']}>
-                  {s.subscriptions.map((x: any) => (
-                    <tr key={x.id}>
-                      <td className="px-2 py-2">{x.product_name}</td>
-                      <td className="px-2 py-2">{fmtDate(x.start_date)}</td>
-                      <td className="px-2 py-2">{fmtDate(x.expiry_date)}</td>
-                      <td className="px-2 py-2">{x.account_note}</td>
-                    </tr>
-                  ))}
-                </Table>
-              </Card>
-            )}
           </div>
           <Card title="Summary">
             <dl className="space-y-2 text-sm">
@@ -577,4 +574,26 @@ function SummaryLine({ tone, text }: { tone: 'emerald' | 'amber' | 'rose'; text:
     rose: 'border-rose-200/70 bg-rose-50/70 text-rose-800 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-300',
   }[tone];
   return <p className={`rounded-xl border px-3 py-2 text-xs ${cls}`}>{text}</p>;
+}
+
+/** Pairs each sale line with the subscription it created (same product, in order). */
+function itemsWithSubs(s: any): { it: any; sub: any | null }[] {
+  const left = [...(s.subscriptions ?? [])];
+  return s.items.map((it: any) => {
+    const i = it.product_id != null ? left.findIndex((x) => x.product_id === it.product_id) : -1;
+    return { it, sub: i >= 0 ? left.splice(i, 1)[0] : null };
+  });
+}
+
+/** Days from today (local date) to the expiry: "21 days left", "Expires today", "Expired 3 days ago". */
+function Remaining({ sub }: { sub: any }) {
+  if (sub.final_status === 'renewed') return <Badge tone="violet">Renewed</Badge>;
+  if (sub.final_status === 'cancelled') return <Badge>Cancelled</Badge>;
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const [y, m, d] = String(sub.expiry_date).split('-').map(Number);
+  const days = Math.round((Date.UTC(y, m - 1, d) - today) / 86400000);
+  if (days < 0) return <Badge tone="red">Expired {-days} day{days === -1 ? '' : 's'} ago</Badge>;
+  if (days === 0) return <Badge tone="amber">Expires today</Badge>;
+  return <Badge tone={days <= 7 ? 'amber' : 'green'}>{days} day{days === 1 ? '' : 's'} left</Badge>;
 }
