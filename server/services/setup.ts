@@ -77,7 +77,7 @@ export async function postOpeningBalances(ctx: Ctx, body: any) {
   return { entry_id: entry.id };
 }
 
-const SETTING_KEYS = ['business_name', 'whatsapp_number', 'receipt_footer', 'reminder_days', 'reminder_template', 'go_live_date', 'refund_basis'] as const;
+const SETTING_KEYS = ['business_name', 'whatsapp_number', 'receipt_footer', 'reminder_days', 'reminder_template', 'reminder_template_expired', 'go_live_date', 'refund_basis'] as const;
 
 export async function getSettings(ctx: Ctx) {
   const rows = await all<{ key: string; value: string }>(ctx.db, 'SELECT key, value FROM settings');

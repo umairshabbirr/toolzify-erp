@@ -1,5 +1,6 @@
 // Transfers, expenses, income, owner withdrawals, and the dashboard.
 import { all, audit, bad, date, int, one, str, type Ctx } from '../db.ts';
+import { dueReminders } from './reminders.ts';
 import { accountBalances, assertOperatingDate, buildEntry, getAccount, pkrOf, systemAccount, type Account, type LineInput } from './ledger.ts';
 
 async function moneyAccount(ctx: Ctx, id: unknown, label: string): Promise<Account> {
@@ -211,6 +212,7 @@ export async function dashboard(ctx: Ctx) {
     today: ctx.today,
     month,
     payables: -(ap?.pkr_balance ?? 0),
+    reminders_due: (await dueReminders(ctx)).length,
     unpaid_purchases: unpaidPurchases!.n,
     inventory_expiring_7: expiringAccounts!.n,
     accounts: money,

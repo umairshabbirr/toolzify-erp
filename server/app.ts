@@ -11,6 +11,7 @@ import * as inventory from './services/inventory.ts';
 import * as testmode from './services/testmode.ts';
 import * as refunds from './services/refunds.ts';
 import * as suppliers from './services/suppliers.ts';
+import * as reminders from './services/reminders.ts';
 
 type Vars = { ctx: Ctx; role: string };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
@@ -171,6 +172,10 @@ app.get('/subscriptions', async (c) =>
   c.json(await sales.listSubscriptions(c.get('ctx'), { status: c.req.query('status'), customer_id: c.req.query('customer_id') ? int(c.req.query('customer_id'), 'customer') : undefined })),
 );
 app.get('/renewals', async (c) => c.json(await sales.renewalBoard(c.get('ctx'))));
+app.get('/reminders/due', async (c) => c.json(await reminders.dueReminders(c.get('ctx'))));
+app.get('/reminders/last', async (c) => c.json(await reminders.lastReminders(c.get('ctx'))));
+app.get('/reminders', async (c) => c.json(await reminders.listReminders(c.get('ctx'), { subscription_id: c.req.query('subscription_id') ? int(c.req.query('subscription_id'), 'subscription') : undefined })));
+app.post('/reminders', async (c) => c.json(await reminders.logReminder(c.get('ctx'), await body(c)), 201));
 app.post('/subscriptions/opening', async (c) => c.json(await sales.createOpeningSubscription(c.get('ctx'), await body(c)), 201));
 app.put('/subscriptions/:id', async (c) => c.json(await sales.updateSubscription(c.get('ctx'), id(c), await body(c))));
 

@@ -69,6 +69,7 @@ export async function resetTestData(ctx: Ctx, body: any) {
     stmt(ctx.db, `DELETE FROM account_assignments WHERE subscription_id IN (${inList(subIds)}) OR sale_item_id IN (${inList(itemIds)})`),
     // Carried-in subscriptions that were "renewed" by a test sale become open again.
     stmt(ctx.db, `UPDATE subscriptions SET final_status = NULL, renewed_to_id = NULL WHERE renewed_to_id IN (${inList(subIds)})`),
+    stmt(ctx.db, `DELETE FROM reminders WHERE subscription_id IN (${inList(subIds)})`),
     stmt(ctx.db, `DELETE FROM subscriptions WHERE id IN (${inList(subIds)})`),
     stmt(ctx.db, `UPDATE sales SET journal_entry_id = NULL WHERE id IN (${inList(saleIds)})`),
     stmt(ctx.db, `DELETE FROM payments WHERE id IN (${inList(payIds)})`),

@@ -1,4 +1,4 @@
-import { IconDashboard, IconRefund, IconTruck, IconVault } from '../icons.tsx';
+import { IconBell, IconDashboard, IconRefund, IconTruck, IconVault } from '../icons.tsx';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { IconArrowRight as ArrowRight, IconBank as Landmark, IconCard as Banknote, IconFunds as PiggyBank, IconHandCoins as HandCoins, IconIn as ArrowDownLeft, IconMoney as Wallet, IconOut as ArrowUpRight, IconReceipt as Receipt, IconRenewals as CalendarClock, IconTrend as TrendingUp } from '../icons.tsx';
@@ -50,6 +50,15 @@ export default function Dashboard() {
               <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#fda4af] to-[#e11d48] text-lg text-[#fff] shadow-lg shadow-rose-600/30"><IconRefund /></span>
               <span className="flex-1 text-slate-700">
                 <b className="text-slate-900">{d.refunds_pending} refund{d.refunds_pending === 1 ? '' : 's'}</b> waiting for your review ({money(d.refunds_pending_amount)})
+              </span>
+              <ArrowRight className="text-violet-600" />
+            </Link>
+          )}
+          {d.reminders_due > 0 && (
+            <Link to="/renewals" className="glass mb-4 flex items-center gap-3 rounded-3xl px-5 py-3.5 text-sm transition hover:-translate-y-0.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#6ee7b7] to-[#059669] text-lg text-[#fff] shadow-lg shadow-emerald-600/30"><IconBell /></span>
+              <span className="flex-1 text-slate-700">
+                <b className="text-slate-900">{d.reminders_due} renewal reminder{d.reminders_due === 1 ? '' : 's'}</b> to send on WhatsApp today
               </span>
               <ArrowRight className="text-violet-600" />
             </Link>

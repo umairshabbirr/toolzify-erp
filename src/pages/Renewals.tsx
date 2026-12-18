@@ -1,4 +1,4 @@
-import { IconRenewals } from '../icons.tsx';
+import { IconBell, IconRenewals, IconWhatsapp } from '../icons.tsx';
 import { CustomerPicker } from '../CustomerPicker.tsx';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -21,8 +21,12 @@ export default function Renewals() {
   const [edit, setEdit] = useState<any>(null);
   const [opening, setOpening] = useState(false);
 
+  const due = useApi<any[]>('/reminders/due');
+  const last = useApi<any[]>('/reminders/last');
+  const lastBy = new Map((last.data ?? []).map((r) => [r.subscription_id, r]));
+  const reloadAll = () => { board.reload(); due.reload(); last.reload(); };
   const message = (s: any) =>
-    fillTemplate(settings.data?.reminder_template ?? '', {
+    fillTemplate((s.days_left < 0 ? settings.data?.reminder_template_expired : null) || settings.data?.reminder_template || '', {
       name: s.customer_name,
       product: s.product_name,
       expiry: fmtDate(s.expiry_date),
@@ -36,6 +40,7 @@ export default function Renewals() {
       <p className="mb-4 text-sm text-slate-600">
         Subscriptions are never marked renewed by themselves. Press <b>Renew</b> to record the renewal sale, or <b>Cancel</b> if the customer is not renewing.
       </p>
+      <RemindersDue rows={due.data} message={message} onDone={() => { due.reload(); last.reload(); }} />
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {COLUMNS.map(([key, label]) => (
           <div key={key} className="min-w-0">
@@ -59,6 +64,14 @@ export default function Renewals() {
                       <Badge tone={statusTone[s.status]}>{s.days_left < 0 ? `${-s.days_left}d ago` : s.days_left === 0 ? 'today' : `${s.days_left}d`}</Badge>
                     </div>
                     <dl className="mt-2.5 space-y-0.5 text-xs">
+                      {lastBy.get(s.id) && (
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-slate-500">Reminder</dt>
+                          <dd className={lastBy.get(s.id)!.status === 'sent' ? 'font-medium text-emerald-700' : 'text-slate-500'}>
+                            {lastBy.get(s.id)!.status === 'sent' ? 'Sent' : 'Skipped'} {stageLabel(lastBy.get(s.id)!.stage, true)}
+                          </dd>
+                        </div>
+                      )}
                       <div className="flex justify-between gap-2"><dt className="text-slate-500">Expires</dt><dd className="font-medium text-slate-800">{fmtDate(s.expiry_date)}</dd></div>
                       <div className="flex justify-between gap-2"><dt className="text-slate-500">Last price</dt><dd className="text-slate-700">{money(s.price)}</dd></div>
                       {s.sale_total > s.sale_paid && <div className="flex justify-between gap-2"><dt className="text-rose-700">Unpaid</dt><dd className="font-medium text-rose-700">{money(s.sale_total - s.sale_paid)}</dd></div>}
@@ -97,10 +110,79 @@ export default function Renewals() {
           </div>
         ))}
       </div>
-      <CancelModal sub={cancel} onClose={() => setCancel(null)} onDone={board.reload} />
-      <EditModal sub={edit} onClose={() => setEdit(null)} onDone={board.reload} />
+      <CancelModal sub={cancel} onClose={() => setCancel(null)} onDone={reloadAll} />
+      <EditModal sub={edit} onClose={() => setEdit(null)} onDone={reloadAll} />
       <OpeningSubscriptionModal open={opening} onClose={() => setOpening(false)} onDone={board.reload} />
     </Page>
+  );
+}
+
+export function stageLabel(stage: string, short = false) {
+  if (stage === 'today') return short ? '(day of expiry)' : 'Expires today';
+  if (stage === 'expired') return short ? '(after expiry)' : 'Expired';
+  return short ? `(${stage}-day)` : `${stage}-day reminder`;
+}
+
+/** Today's reminders: tap WhatsApp to open the message, and it is logged as sent. Never sent by itself. */
+function RemindersDue({ rows, message, onDone }: { rows: any[] | null; message: (s: any) => string; onDone: () => void }) {
+  const [busy, setBusy] = useState<number | null>(null);
+  const log = async (s: any, status: 'sent' | 'skipped') => {
+    setBusy(s.id);
+    try {
+      await api('/reminders', { body: { subscription_id: s.id, stage: s.stage, status, message: status === 'sent' ? message(s) : undefined } });
+      onDone();
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (!rows) return null;
+  return (
+    <Card
+      className="mb-5"
+      title={
+        <span className="flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/12 text-[17px] text-emerald-700"><IconBell /></span>
+          Reminders to send today
+          <Badge tone={rows.length ? 'green' : 'slate'}>{rows.length}</Badge>
+        </span>
+      }
+    >
+      {rows.length === 0 ? (
+        <p className="py-3 text-center text-sm text-slate-500">All caught up. Reminders go out 7, 3 and 1 days before expiry, on the day, and once after it expires.</p>
+      ) : (
+        <ul className="space-y-2">
+          {rows.map((s) => {
+            const link = waLink(s.whatsapp ?? s.phone, message(s));
+            return (
+              <li key={s.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/60 bg-white/55 px-3 py-2.5 sm:flex-nowrap">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/12 text-sm font-bold text-violet-800">{s.customer_name?.[0] ?? '?'}</div>
+                <div className="min-w-0 flex-1">
+                  <Link to={`/customers/${s.customer_id}`} className="block truncate text-sm font-medium text-slate-800 hover:text-violet-700">{s.customer_code} {s.customer_name}</Link>
+                  <div className="truncate text-xs text-slate-500">{s.product_name} · {s.days_left < 0 ? `expired ${fmtDate(s.expiry_date)}` : `expires ${fmtDate(s.expiry_date)}`} · {money(s.price)}</div>
+                </div>
+                <Badge tone={s.stage === 'expired' ? 'red' : s.stage === 'today' || s.stage === '1' ? 'amber' : 'violet'}>{stageLabel(s.stage)}</Badge>
+                <div className="flex w-full items-center justify-end gap-1.5 sm:w-auto">
+                  {link ? (
+                    <a
+                      href={link}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => log(s, 'sent')}
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#059669] px-3.5 text-xs font-semibold text-[#fff] shadow-md shadow-emerald-600/25 transition hover:-translate-y-0.5 ${busy === s.id ? 'pointer-events-none opacity-60' : ''}`}
+                    >
+                      <IconWhatsapp size={16} /> Send
+                    </a>
+                  ) : (
+                    <Link to={`/customers/${s.customer_id}`} className="inline-flex h-9 items-center rounded-xl border border-dashed border-slate-300 px-3 text-xs text-slate-500" title="Add a WhatsApp number on the customer">Add number</Link>
+                  )}
+                  <button disabled={busy === s.id} onClick={() => log(s, 'skipped')} className="h-9 rounded-xl px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-500/10 hover:text-slate-800">Skip</button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
   );
 }
 

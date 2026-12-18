@@ -269,6 +269,9 @@ function Settings() {
         <Field label="Reminder message" hint="You can use {name} {product} {expiry} {price} {days}">
           <Textarea rows={4} value={v.reminder_template ?? ''} onChange={set('reminder_template')} />
         </Field>
+        <Field label="Message after expiry" hint="Sent once, within a week after a subscription expires">
+          <Textarea rows={3} value={v.reminder_template_expired ?? ''} onChange={set('reminder_template_expired')} />
+        </Field>
         <Field
           label="Refund per day"
           help={(v.refund_basis ?? 'subscription') === 'warranty'
@@ -285,8 +288,8 @@ function Settings() {
             disabled={act.busy || !f}
             onClick={() =>
               act.run(async () => {
-                const { business_name, whatsapp_number, receipt_footer, reminder_days, reminder_template, refund_basis } = v;
-                s.setData(await api('/settings', { method: 'PUT', body: { business_name, whatsapp_number, receipt_footer, reminder_days, reminder_template, refund_basis } }));
+                const { business_name, whatsapp_number, receipt_footer, reminder_days, reminder_template, reminder_template_expired, refund_basis } = v;
+                s.setData(await api('/settings', { method: 'PUT', body: { business_name, whatsapp_number, receipt_footer, reminder_days, reminder_template, reminder_template_expired, refund_basis } }));
                 setF(null);
                 setOk('Settings saved.');
               })
