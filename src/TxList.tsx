@@ -206,32 +206,64 @@ export function describeEntry(e: any): Omit<TxItem, 'key' | 'date'> & { kind: 'i
   }
 }
 
-/** The ledger lines of an entry, shown when its row is tapped. */
-export function EntryLines({ e, actions }: { e: any; actions?: ReactNode }) {
+/** The short facts shown when a row is tapped: a few label/value pairs and small links. */
+export function TxDetails({ facts, links, voidLabel, onVoid }: { facts: [string, ReactNode][]; links?: ReactNode; voidLabel?: string; onVoid?: () => void }) {
   return (
-    <>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold text-slate-600">How the books recorded it</span>
-        <span className="flex items-center gap-3">
-          {e.sale_id && <Link to={`/sales/${e.sale_id}`} className="font-semibold text-violet-700 hover:underline">Open sale</Link>}
-          {actions}
-        </span>
-      </div>
-      {(e.lines ?? []).map((l: any) => (
-        <div key={l.id} className="flex justify-between gap-3 py-0.5">
-          <span className="min-w-0 truncate text-slate-700">
-            {l.account_name}
-            {l.customer_name ? ` · ${l.customer_name}` : ''} <span className="text-slate-400">({l.book})</span>
-          </span>
-          <span className={`whitespace-nowrap tabular-nums ${l.amount < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
-            {l.amount > 0 ? '+' : '−'}
-            {money(Math.abs(l.amount), l.currency)}
-          </span>
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr_auto_1fr]">
+        {facts
+          .filter(([, v]) => v !== null && v !== undefined && v !== '')
+          .map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-slate-500">{k}</dt>
+              <dd className="min-w-0 truncate font-medium text-slate-800">{v}</dd>
+            </div>
+          ))}
+      </dl>
+      {(links || onVoid) && (
+        <div className="flex shrink-0 flex-wrap items-center gap-3">
+          {links}
+          {onVoid && <button className="font-semibold text-rose-700 hover:underline" onClick={onVoid}>{voidLabel ?? 'Void'}</button>}
         </div>
-      ))}
-      <p className="mt-2 text-slate-500">+ adds to that account, − takes away. Every entry balances to zero.{['sale', 'payment', 'refund'].includes(e.type) ? ' Sales, payments and refunds are voided from the sale page.' : ''}</p>
-    </>
+      )}
+    </div>
   );
+}
+
+const linkCls = 'font-semibold text-violet-700 hover:underline';
+
+/** The accounts an entry touched, in plain words. */
+function entryFacts(e: any, d: ReturnType<typeof describeEntry>): [string, ReactNode][] {
+  const lines: any[] = e.lines ?? [];
+  const moneyLines = lines.filter((l) => l.account_kind === 'money');
+  const inn = moneyLines.filter((l) => l.amount > 0).map((l) => l.account_name).join(', ');
+  const out = moneyLines.filter((l) => l.amount < 0).map((l) => l.account_name).join(', ');
+  const cust = lines.find((l) => l.customer_name)?.customer_name;
+  const cat = lines.find((l) => l.account_kind === (e.type === 'income' ? 'income' : 'expense'))?.account_name;
+  const status = d.status?.label;
+  const base: [string, ReactNode][] = [
+    ['Type', ENTRY_LABEL[e.type] ?? e.type],
+    ['Date', fmtDate(e.date)],
+    ['Amount', `${d.sign ?? ''}${d.amount}`],
+  ];
+  switch (e.type) {
+    case 'sale':
+      return [...base, ['Customer', cust], ['Status', status]];
+    case 'payment':
+      return [...base, ['Customer', cust], ['Into', inn], ['Status', status]];
+    case 'refund':
+      return [...base, ['Customer', cust], ['From', out], ['Status', status]];
+    case 'expense':
+      return [...base, ['Category', cat], ['From', out], ['Status', status]];
+    case 'income':
+      return [...base, ['Category', cat], ['Into', inn], ['Status', status]];
+    case 'opening':
+      return [...base, ['Accounts', inn || out], ['Status', status]];
+    case 'reversal':
+      return [['Type', 'Void'], ['Date', fmtDate(e.date)], ['Cancels', e.reversed_memo ?? ENTRY_LABEL[e.reversed_type]], ['Reason', (e.memo ?? '').replace(/^Void:\s*/, '')]];
+    default:
+      return [...base, ['From', out], ['To', inn], ['Status', status]];
+  }
 }
 
 /** Journal entries as transaction rows. */
@@ -244,7 +276,13 @@ export function entryItems(entries: any[] | null | undefined, onVoid?: (e: any) 
       ...d,
       key: e.id,
       date: e.date,
-      details: <EntryLines e={e} actions={canVoid ? <button className="font-semibold text-rose-700 hover:underline" onClick={() => onVoid!(e)}>Void entry</button> : undefined} />,
+      details: (
+        <TxDetails
+          facts={entryFacts(e, d)}
+          links={e.sale_id ? <Link to={`/sales/${e.sale_id}`} className={linkCls}>Open sale</Link> : undefined}
+          onVoid={canVoid ? () => onVoid!(e) : undefined}
+        />
+      ),
     };
   });
 }
@@ -293,18 +331,26 @@ export function paymentItem(p: any, opts: { onVoid?: (p: any) => void; showSale?
     faded: voided,
     struck: voided,
     details: (
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-slate-600">
-          Receipt {p.number} · {fmtDate(p.date)} · {p.account_name}
-          {p.method_note ? ` · Ref ${p.method_note}` : ''}
-          {voided && p.void_reason ? ` · Voided: ${p.void_reason}` : ''}
-        </span>
-        <span className="flex items-center gap-3">
-          {opts.showSale && p.sale_id && <Link to={`/sales/${p.sale_id}`} className="font-semibold text-violet-700 hover:underline">Open sale</Link>}
-          {!voided && <Link to={`/receipt/${p.id}`} target="_blank" className="font-semibold text-violet-700 hover:underline">View receipt</Link>}
-          {!voided && opts.onVoid && <button className="font-semibold text-rose-700 hover:underline" onClick={() => opts.onVoid!(p)}>Void payment</button>}
-        </span>
-      </div>
+      <TxDetails
+        facts={[
+          ['Type', 'Payment received'],
+          ['Date', fmtDate(p.date)],
+          ['Amount', `+${money(p.pkr_amount ?? p.amount)}${usd ? ` (${money(p.amount, 'USD')})` : ''}`],
+          ['Into', p.account_name],
+          ['Receipt', p.number],
+          ['Reference', p.method_note],
+          ['Status', voided ? 'Voided' : 'Received'],
+          ['Void reason', voided ? p.void_reason : null],
+        ]}
+        links={
+          <>
+            {opts.showSale && p.sale_id && <Link to={`/sales/${p.sale_id}`} className={linkCls}>Open sale</Link>}
+            {!voided && <Link to={`/receipt/${p.id}`} target="_blank" className={linkCls}>View receipt</Link>}
+          </>
+        }
+        voidLabel="Void payment"
+        onVoid={!voided && opts.onVoid ? () => opts.onVoid!(p) : undefined}
+      />
     ),
   };
 }

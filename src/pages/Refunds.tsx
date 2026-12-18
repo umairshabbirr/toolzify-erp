@@ -5,7 +5,7 @@ import { IconRefund, IconShield, IconWhatsapp } from '../icons.tsx';
 import { addDuration, api, fmtDate, money, plain, toMinor, waLink } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, HelpTip, Input, Modal, Page, Select, Stat, Table, Textarea, useAction, useApi } from '../ui.tsx';
 import { warrantyQuote } from '../../shared/warranty.ts';
-import { TxList, type TxItem } from '../TxList.tsx';
+import { TxDetails, TxList, type TxItem } from '../TxList.tsx';
 
 type Method = 'warranty' | 'full' | 'custom';
 const METHODS: { key: Method; label: string }[] = [
@@ -478,16 +478,6 @@ export function RefundsTable({ rows, onChanged, showCustomer, empty }: { rows: a
                   <Button kind="ghost" className="!min-h-8 !rounded-xl !px-3 !py-1 text-xs !text-rose-700" onClick={() => setReject(r)}>Reject</Button>
                 </span>
               )}
-              {r.status === 'approved' && (
-                <span className="inline-flex items-center gap-3">
-                  {waLink(r.whatsapp ?? r.phone, refundMessage(r)) && (
-                    <a className="text-emerald-600 hover:text-emerald-700" href={waLink(r.whatsapp ?? r.phone, refundMessage(r))!} target="_blank" rel="noreferrer" title="Tell the customer on WhatsApp">
-                      <IconWhatsapp size={18} />
-                    </a>
-                  )}
-                  <button className="text-xs font-semibold text-rose-700 hover:underline" onClick={() => setVoidR(r)}>Void refund</button>
-                </span>
-              )}
     </>
   );
   return (
@@ -504,38 +494,39 @@ export function RefundsTable({ rows, onChanged, showCustomer, empty }: { rows: a
             tone: r.status === 'approved' && r.cash_amount > 0 ? 'out' : 'neutral',
             icon: <IconRefund />,
             title: showCustomer && r.customer_name ? <>Refund to <b>{r.customer_name}</b></> : <>Refund for {r.item_description}</>,
-            subtitle: <>{showCustomer ? `${r.item_description} · ` : ''}{r.number} · {r.reason}</>,
+            subtitle: <>{showCustomer ? `${r.item_description} · ` : ''}{r.number}</>,
             amount: money(r.amount),
             sign: r.status === 'approved' && r.cash_amount > 0 ? '−' : '',
             status: { label: label[r.status] ?? r.status, tone: ({ pending: 'amber', approved: 'green', rejected: 'red', voided: 'slate' } as const)[r.status as 'pending'] ?? 'slate' },
             faded: dead,
             struck: r.status === 'voided',
-            actions: r.status === 'pending' || r.status === 'approved' ? actions(r) : undefined,
+            actions: r.status === 'pending' ? actions(r) : undefined,
             details: (
-              <div className="space-y-1.5 text-slate-600">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-700">{r.number} · {fmtDate(r.refund_date ?? r.issue_date)}</span>
-                  <span className="flex items-center gap-3">
-                    {showCustomer && r.customer_id && <Link to={`/customers/${r.customer_id}`} className="font-semibold text-violet-700 hover:underline">Customer</Link>}
+              <TxDetails
+                facts={[
+                  ['Type', 'Refund'],
+                  ['Date', fmtDate(r.refund_date ?? r.issue_date)],
+                  ['Amount', money(r.amount)],
+                  ['Customer', showCustomer ? r.customer_name : null],
+                  ['Item', r.item_description],
+                  ['Paid from', r.cash_amount > 0 ? `${r.account_name} (${money(r.cash_amount)})` : null],
+                  ['Off balance', r.credit_amount > 0 ? money(r.credit_amount) : null],
+                  ['Reason', r.status === 'rejected' && r.reject_reason ? `Rejected: ${r.reject_reason}` : r.reason],
+                  ['Status', label[r.status] ?? r.status],
+                ]}
+                links={
+                  <>
                     {r.sale_id && <Link to={`/sales/${r.sale_id}`} className="font-semibold text-violet-700 hover:underline">Open sale</Link>}
-                  </span>
-                </div>
-                <div>Why: {r.reason}</div>
-                <div>
-                  How: {how}
-                  {r.amount !== r.calculated_amount && r.calculated_amount > 0 && <> · worked out {money(r.calculated_amount)}</>}
-                  {r.adjustment_note && <span className="text-amber-700"> · adjusted: {r.adjustment_note}</span>}
-                </div>
-                {(r.status === 'approved' || r.status === 'voided') && (
-                  <div>
-                    Settled:
-                    {r.cash_amount > 0 && <> {money(r.cash_amount)} sent back from {r.account_name}{r.method_note ? ` (ref ${r.method_note})` : ''}</>}
-                    {r.cash_amount > 0 && r.credit_amount > 0 && ' ·'}
-                    {r.credit_amount > 0 && <> {money(r.credit_amount)} taken off their balance</>}
-                  </div>
-                )}
-                {r.status === 'rejected' && r.reject_reason && <div>Rejected: {r.reject_reason}</div>}
-              </div>
+                    {r.status === 'approved' && waLink(r.whatsapp ?? r.phone, refundMessage(r)) && (
+                      <a className="text-emerald-600 hover:text-emerald-700" href={waLink(r.whatsapp ?? r.phone, refundMessage(r))!} target="_blank" rel="noreferrer" title="Tell the customer on WhatsApp">
+                        <IconWhatsapp size={18} />
+                      </a>
+                    )}
+                  </>
+                }
+                voidLabel="Void refund"
+                onVoid={r.status === 'approved' ? () => setVoidR(r) : undefined}
+              />
             ),
           };
         })}
