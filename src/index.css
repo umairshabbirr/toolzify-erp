@@ -83,10 +83,13 @@ body {
   background: #f4f0fb;
 }
 .dark body {
+  /* Ambient light like the reference: a warm glow spilling from the top-left into Toolzify purple, fading to black. */
   background:
-    radial-gradient(1100px 650px at -5% -10%, rgb(97 39 155 / 0.22), transparent 62%),
-    radial-gradient(900px 600px at 105% 110%, rgb(76 29 149 / 0.14), transparent 60%),
-    #070709;
+    radial-gradient(760px 620px at 0% 0%, rgb(168 92 44 / 0.42), transparent 62%),
+    radial-gradient(1200px 900px at 8% -6%, rgb(112 48 176 / 0.34), transparent 66%),
+    radial-gradient(900px 700px at 100% 100%, rgb(91 33 182 / 0.2), transparent 62%),
+    #08080a;
+  background-attachment: fixed;
 }
 
 /* Soft animated brand orbs behind the app */
@@ -109,7 +112,7 @@ body {
 }
 .dark .glass {
   /* Frosted charcoal: a faint light sheen over a translucent dark base, thin hairline border, soft depth. */
-  background: linear-gradient(160deg, rgb(255 255 255 / 0.065) 0%, rgb(255 255 255 / 0.018) 45%, rgb(255 255 255 / 0.01) 100%), rgb(17 17 22 / 0.58);
+  background: linear-gradient(160deg, rgb(255 255 255 / 0.075) 0%, rgb(255 255 255 / 0.02) 45%, rgb(255 255 255 / 0.01) 100%), rgb(24 24 28 / 0.62);
   backdrop-filter: blur(26px) saturate(140%);
   border-color: rgb(255 255 255 / 0.075);
   box-shadow: 0 1px 0 rgb(255 255 255 / 0.07) inset, 0 0 0 1px rgb(0 0 0 / 0.25), 0 24px 60px -28px rgb(0 0 0 / 0.85), 0 0 40px -20px rgb(97 39 155 / 0.18);
@@ -267,3 +270,12 @@ h1, h2 { font-family: var(--font-display); letter-spacing: -0.02em; }
 @keyframes tz-wave-x2 { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) { .fund-blob, .fund-wave { animation: none; } .fund-liquid { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .bucket-wave-back, .bucket-wave-front, .bucket-bob { animation: none; } .bucket-level { transition: none; } }
+
+/* Dark theme: icon badges become quiet round glass chips (as in the reference) instead of bright gradients. */
+.dark .icon-chip {
+  background-image: none !important;
+  background-color: rgb(255 255 255 / 0.07) !important;
+  color: #ecebf3 !important;
+  border-radius: 9999px !important;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 0 0 1px rgb(255 255 255 / 0.06), 0 8px 20px -10px rgb(0 0 0 / 0.8) !important;
+}

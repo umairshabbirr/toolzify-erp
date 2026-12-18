@@ -47,7 +47,7 @@ export default function Dashboard() {
           )}
           {d.refunds_pending > 0 && (
             <Link to="/refunds?status=pending" className="glass mb-4 flex items-center gap-3 rounded-3xl px-5 py-3.5 text-sm transition hover:-translate-y-0.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#fda4af] to-[#e11d48] text-lg text-[#fff] shadow-lg shadow-rose-600/30"><IconRefund /></span>
+              <span className="icon-chip flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#fda4af] to-[#e11d48] text-lg text-[#fff] shadow-lg shadow-rose-600/30"><IconRefund /></span>
               <span className="flex-1 text-slate-700">
                 <b className="text-slate-900">{d.refunds_pending} refund{d.refunds_pending === 1 ? '' : 's'}</b> waiting for your review ({money(d.refunds_pending_amount)})
               </span>
@@ -56,7 +56,7 @@ export default function Dashboard() {
           )}
           {(d.funds_due ?? []).map((f: any) => (
             <Link key={f.id} to="/funds" className="glass mb-4 flex items-center gap-3 rounded-3xl px-5 py-3.5 text-sm transition hover:-translate-y-0.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#8450bd] to-[#3d1b68] text-lg text-[#fff] shadow-lg shadow-violet-700/30"><PiggyBank /></span>
+              <span className="icon-chip flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#8450bd] to-[#3d1b68] text-lg text-[#fff] shadow-lg shadow-violet-700/30"><PiggyBank /></span>
               <span className="flex-1 text-slate-700">
                 <b className="text-slate-900">{f.name}</b> is due on {fmtDate(f.due)}: {money(f.short)} still needed to reach {money(f.target)}
               </span>
@@ -65,7 +65,7 @@ export default function Dashboard() {
           ))}
           {d.reminders_due > 0 && (
             <Link to="/renewals" className="glass mb-4 flex items-center gap-3 rounded-3xl px-5 py-3.5 text-sm transition hover:-translate-y-0.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#6ee7b7] to-[#059669] text-lg text-[#fff] shadow-lg shadow-emerald-600/30"><IconBell /></span>
+              <span className="icon-chip flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#6ee7b7] to-[#059669] text-lg text-[#fff] shadow-lg shadow-emerald-600/30"><IconBell /></span>
               <span className="flex-1 text-slate-700">
                 <b className="text-slate-900">{d.reminders_due} renewal reminder{d.reminders_due === 1 ? '' : 's'}</b> to send on WhatsApp today
               </span>
@@ -74,7 +74,7 @@ export default function Dashboard() {
           )}
           {d.payables > 0 && (
             <Link to="/suppliers" className="glass mb-4 flex items-center gap-3 rounded-3xl px-5 py-3.5 text-sm transition hover:-translate-y-0.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#fcd34d] to-[#ea580c] text-lg text-[#fff] shadow-lg shadow-orange-500/30"><IconTruck /></span>
+              <span className="icon-chip flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#fcd34d] to-[#ea580c] text-lg text-[#fff] shadow-lg shadow-orange-500/30"><IconTruck /></span>
               <span className="flex-1 text-slate-700">
                 You owe suppliers <b className="text-slate-900">{money(d.payables)}</b> on {d.unpaid_purchases} purchase{d.unpaid_purchases === 1 ? '' : 's'}
               </span>
@@ -83,7 +83,7 @@ export default function Dashboard() {
           )}
           {d.inventory_expiring_7 > 0 && (
             <Link to="/inventory" className="glass mb-4 flex items-center gap-3 rounded-3xl px-5 py-3.5 text-sm transition hover:-translate-y-0.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#818cf8] to-[#4338ca] text-lg text-[#fff] shadow-lg shadow-indigo-600/30"><IconVault /></span>
+              <span className="icon-chip flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#818cf8] to-[#4338ca] text-lg text-[#fff] shadow-lg shadow-indigo-600/30"><IconVault /></span>
               <span className="flex-1 text-slate-700">
                 <b className="text-slate-900">{d.inventory_expiring_7} supplier account{d.inventory_expiring_7 === 1 ? '' : 's'}</b> expire in the next 7 days. Renew them or move customers.
               </span>
