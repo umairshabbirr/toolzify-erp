@@ -82,3 +82,49 @@ test('due day: next due date, priority order, and the dashboard reminder', async
   d = await money.dashboard(ctx);
   assert.equal(d.funds_due.length, 0);
 });
+
+test('Semester Fee plan: 60% of each split until Rs 26,000, plus Rs 200 set aside per sale', async () => {
+  // Pure plan: 60% of what is left after fixed funds, never past the target.
+  const plan = splitPlan(rs(10000), [
+    { id: 1, percent_bp: 0, fixed_amount: rs(26000), fill_share_bp: 6000, balance: rs(20000), reserve_due: rs(400) },
+    { id: 2, percent_bp: 0, fixed_amount: rs(6000), balance: 0 },
+    { id: 3, percent_bp: 10000 },
+  ]);
+  // 400 reserve → Semester; 6,000 → Committee; of the 3,600 left, 60% = 2,160 → Semester (needs 5,600, ok); 1,440 → %.
+  assert.deepEqual(plan, [
+    { fund_id: 1, amount: rs(400), reserve: true },
+    { fund_id: 1, amount: rs(2160) },
+    { fund_id: 2, amount: rs(6000) },
+    { fund_id: 3, amount: rs(1440) },
+  ]);
+  // Near the target the share is capped at what's missing, and the rest flows to the % funds.
+  const capped = splitPlan(rs(10000), [{ id: 1, percent_bp: 0, fixed_amount: rs(26000), fill_share_bp: 6000, balance: rs(25000) }, { id: 3, percent_bp: 10000 }]);
+  assert.deepEqual(capped, [{ fund_id: 1, amount: rs(1000) }, { fund_id: 3, amount: rs(9000) }]);
+
+  const db = freshDb() as any;
+  const ctx = Object.assign(ctxFor(db, '2027-01-05'), { role: 'owner' });
+  const catalog = await import('../server/services/catalog.ts');
+  const sales = await import('../server/services/sales.ts');
+  const np = await setup.createAccount(ctx, { book: 'personal', kind: 'money', name: 'Nayapay' });
+  await setup.postOpeningBalances(ctx, { balances: [{ account_id: np.id, amount: rs(50000) }] });
+  let s = await reports.fundSummary(ctx);
+  await reports.saveFunds(ctx, {
+    funds: s.funds.map((f: any) =>
+      f.name === 'Semester Fee' ? { ...f, fixed_amount: rs(26000), fill_share_bp: 6000, per_sale_amount: rs(200), due_day: 10 }
+      : f.name === 'Committee' ? { ...f, fixed_amount: rs(6000) }
+      : { ...f, percent_bp: f.name === 'Emergency Fund' ? 3000 : f.name === 'Shopping' ? 3000 : 4000 },
+    ),
+  });
+  const ali = await catalog.createCustomer(ctx, { name: 'Ali' });
+  for (let i = 0; i < 3; i++) await sales.createSale(ctx, { customer_id: ali.id, date: '2027-01-05', items: [{ description: 'Canva', unit_price: rs(500) }] });
+  s = await reports.fundSummary(ctx);
+  const sem = () => s.funds.find((f: any) => f.name === 'Semester Fee');
+  assert.equal(sem().reserve_due, rs(600));
+  assert.equal(sem().reserve_sales, 3);
+  await reports.allocate(ctx, { amount: rs(10600) });
+  s = await reports.fundSummary(ctx);
+  // 600 reserve + Committee 6,000 + 60% of 4,000 = 2,400 → Semester has 3,000.
+  assert.equal(sem().balance, rs(3000));
+  assert.equal(sem().reserve_due, 0, 'reserve is used up');
+  assert.equal(s.funds.find((f: any) => f.name === 'Committee').balance, rs(6000));
+});

@@ -32,6 +32,15 @@ export async function fundSummary(ctx: Ctx) {
   for (const f of funds) {
     f.balance = f.allocated - f.spent;
     f.next_due = f.fixed_amount && f.due_day ? nextDue(ctx.today, f.due_day) : null;
+    f.reserve_due = 0;
+    f.reserve_sales = 0;
+    if (f.per_sale_amount && f.per_sale_from) {
+      // Per-sale reserve: every sale since it was switched on adds the amount; what was already put in is taken off.
+      const n = (await one<{ n: number }>(ctx.db, 'SELECT COUNT(*) AS n FROM sales WHERE voided_at IS NULL AND is_opening = 0 AND date >= ?', f.per_sale_from))!.n;
+      const put = (await one<{ t: number }>(ctx.db, 'SELECT COALESCE(SUM(amount), 0) AS t FROM fund_allocations WHERE fund_id = ? AND is_reserve = 1 AND voided_at IS NULL', f.id))!.t;
+      f.reserve_sales = n;
+      f.reserve_due = Math.max(0, n * f.per_sale_amount - put);
+    }
   }
   const personal = (await accountBalances(ctx)).filter((a) => a.kind === 'money' && a.book === 'personal').reduce((t, a) => t + a.pkr_balance, 0);
   const inFunds = funds.reduce((t, f) => t + f.balance, 0);
@@ -47,6 +56,8 @@ export async function saveFunds(ctx: Ctx, body: any) {
     fixed_amount: f.fixed_amount === null || f.fixed_amount === undefined || f.fixed_amount === '' ? null : int(f.fixed_amount, `Fixed amount for ${f.name}`, { min: 1 }),
     percent_bp: Math.min(int(f.percent_bp ?? 0, `Percent for ${f.name}`, { min: 0 }), 10000),
     due_day: f.due_day === null || f.due_day === undefined || f.due_day === '' ? null : int(f.due_day, `Due day for ${f.name}`, { min: 1 }),
+    fill_share_bp: f.fill_share_bp === null || f.fill_share_bp === undefined || f.fill_share_bp === '' ? null : int(f.fill_share_bp, `Share for ${f.name}`, { min: 1 }),
+    per_sale_amount: f.per_sale_amount === null || f.per_sale_amount === undefined || f.per_sale_amount === '' ? null : int(f.per_sale_amount, `Per-sale amount for ${f.name}`, { min: 1 }),
     archived: !!f.archived,
     sort: i,
   }));
@@ -54,8 +65,9 @@ export async function saveFunds(ctx: Ctx, body: any) {
   if (new Set(names).size !== names.length) throw bad('Two funds have the same name');
   for (const r of rows) {
     if (r.fixed_amount) r.percent_bp = 0; // a fixed fund has no percentage
-    else r.due_day = null; // only fixed funds have a due day
+    else Object.assign(r, { due_day: null, fill_share_bp: null, per_sale_amount: null }); // only target funds have these
     if (r.due_day !== null && r.due_day > 31) throw bad(`Due day for ${r.name} must be 1 to 31`);
+    if (r.fill_share_bp !== null && r.fill_share_bp > 10000) throw bad(`Share for ${r.name} must be 100% or less`);
   }
   const pctRows = rows.filter((r: any) => !r.archived && !r.fixed_amount);
   const total = pctRows.reduce((t: number, r: any) => t + r.percent_bp, 0);
@@ -69,9 +81,17 @@ export async function saveFunds(ctx: Ctx, body: any) {
       const bal = summary.funds.find((f: any) => f.id === r.id)?.balance ?? 0;
       if (r.archived && !old.archived_at && bal !== 0) throw bad(`Move the money out of ${old.name} before archiving it`);
       const archived_at = r.archived ? old.archived_at ?? new Date().toISOString() : null;
-      stmts.push(stmt(ctx.db, 'UPDATE funds SET name = ?, percent_bp = ?, fixed_amount = ?, due_day = ?, sort = ?, archived_at = ? WHERE id = ?', r.name, r.percent_bp, r.fixed_amount, r.due_day, r.sort, archived_at, r.id));
+      // The per-sale reserve counts sales from the day it is switched on (or its amount changes).
+      const from = r.per_sale_amount ? (old.per_sale_amount === r.per_sale_amount && old.per_sale_from ? old.per_sale_from : ctx.today) : null;
+      stmts.push(
+        stmt(ctx.db, 'UPDATE funds SET name = ?, percent_bp = ?, fixed_amount = ?, due_day = ?, fill_share_bp = ?, per_sale_amount = ?, per_sale_from = ?, sort = ?, archived_at = ? WHERE id = ?',
+          r.name, r.percent_bp, r.fixed_amount, r.due_day, r.fill_share_bp, r.per_sale_amount, from, r.sort, archived_at, r.id),
+      );
     } else {
-      stmts.push(stmt(ctx.db, 'INSERT INTO funds (id, name, percent_bp, fixed_amount, due_day, sort) VALUES (?, ?, ?, ?, ?, ?)', await ctx.alloc('funds'), r.name, r.percent_bp, r.fixed_amount, r.due_day, r.sort));
+      stmts.push(
+        stmt(ctx.db, 'INSERT INTO funds (id, name, percent_bp, fixed_amount, due_day, fill_share_bp, per_sale_amount, per_sale_from, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          await ctx.alloc('funds'), r.name, r.percent_bp, r.fixed_amount, r.due_day, r.fill_share_bp, r.per_sale_amount, r.per_sale_amount ? ctx.today : null, r.sort),
+      );
     }
   }
   stmts.push(audit(ctx, 'update', 'funds', null, before, rows));
@@ -97,7 +117,7 @@ export async function allocate(ctx: Ctx, body: any) {
   await assertNotLocked(ctx, d);
   const summary = await fundSummary(ctx);
   const active = summary.funds.filter((f: any) => !f.archived_at);
-  let items: { fund_id: number; amount: number }[];
+  let items: { fund_id: number; amount: number; reserve?: boolean }[];
   if (Array.isArray(body.items) && body.items.length) {
     items = body.items.map((it: any) => ({ fund_id: int(it.fund_id, 'Fund'), amount: int(it.amount, 'Amount') })).filter((it: any) => it.amount !== 0);
   } else {
@@ -119,7 +139,7 @@ export async function allocate(ctx: Ctx, body: any) {
   for (const _ of items) ids.push(await ctx.alloc('fund_allocations'));
   const batch = ids[0];
   const stmts = items.map((it, i) =>
-    stmt(ctx.db, 'INSERT INTO fund_allocations (id, batch_id, date, fund_id, amount, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)', ids[i], batch, d, it.fund_id, it.amount, note, ctx.user),
+    stmt(ctx.db, 'INSERT INTO fund_allocations (id, batch_id, date, fund_id, amount, note, created_by, is_reserve) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ids[i], batch, d, it.fund_id, it.amount, note, ctx.user, it.reserve ? 1 : 0),
   );
   stmts.push(audit(ctx, 'create', 'fund_allocation', batch, null, { date: d, items, note }));
   await ctx.db.batch(stmts);
@@ -135,7 +155,7 @@ export async function listAllocations(ctx: Ctx) {
   for (const r of rows) {
     let b = batches.find((x) => x.batch_id === r.batch_id);
     if (!b) batches.push((b = { batch_id: r.batch_id, date: r.date, note: r.note, voided_at: r.voided_at, created_by: r.created_by, items: [] }));
-    b.items.push({ fund_id: r.fund_id, fund_name: r.fund_name, amount: r.amount });
+    b.items.push({ fund_id: r.fund_id, fund_name: r.fund_name, amount: r.amount, reserve: !!r.is_reserve });
   }
   return batches;
 }

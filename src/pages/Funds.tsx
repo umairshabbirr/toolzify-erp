@@ -1,6 +1,6 @@
 import { IconFunds } from '../icons.tsx';
 import { useEffect, useId, useState } from 'react';
-import { splitPlan } from '../../shared/funds.ts';
+import { fundMode, splitPlan } from '../../shared/funds.ts';
 import { api, fmtDate, money, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Stat, Table, useAction, useApi } from '../ui.tsx';
 
@@ -44,13 +44,18 @@ export default function Funds() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-xs font-medium uppercase tracking-wide text-slate-500">
                   <span>{f.name}</span>
-                  <Badge tone="violet">Fixed {money(f.fixed_amount)}</Badge>
+                  <Badge tone="violet">{f.fill_share_bp ? `${f.fill_share_bp / 100}% until ${money(f.fixed_amount)}` : `Fixed ${money(f.fixed_amount)}`}</Badge>
                 </div>
                 <div className={`font-display mt-1.5 text-2xl font-semibold ${f.balance < 0 ? 'text-rose-700' : 'text-slate-900'}`}>{money(f.balance)}</div>
                 <div className="mt-1 text-sm font-medium text-violet-700">{f.balance >= f.fixed_amount ? 'Full and ready' : `${money(f.fixed_amount - f.balance)} to go`}</div>
                 <div className="mt-0.5 text-xs text-slate-500">
                   {f.next_due ? `Due ${fmtDate(f.next_due)} · ` : ''}In {money(f.allocated)} · spent {money(f.spent)}
                 </div>
+                {f.per_sale_amount && (
+                  <div className="mt-1.5 inline-flex rounded-lg bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-800">
+                    {f.reserve_due > 0 ? `${money(f.reserve_due)} set aside from sales, goes in at the next split` : `${money(f.per_sale_amount)} set aside per sale`}
+                  </div>
+                )}
               </div>
               <WaterBucket level={f.balance / f.fixed_amount} />
             </div>
@@ -81,8 +86,8 @@ export default function Funds() {
               </td>
               <td className="px-2 py-2 align-top text-xs">
                 {b.items.map((i: any) => (
-                  <div key={i.fund_id} className="flex justify-between gap-3">
-                    <span>{i.fund_name}</span>
+                  <div key={`${i.fund_id}${i.reserve ? 'r' : ''}`} className="flex justify-between gap-3">
+                    <span>{i.fund_name}{i.reserve ? ' (from sales)' : ''}</span>
                     <span className={i.amount < 0 ? 'text-rose-700' : 'text-emerald-700'}>{money(i.amount)}</span>
                   </div>
                 ))}
@@ -107,7 +112,7 @@ function SplitModal({ funds, unallocated, onClose, onDone }: { funds: any[]; una
   const [note, setNote] = useState('');
   const minor = toMinor(amount);
   const plan = splitPlan(isNaN(minor) ? 0 : minor, funds);
-  const auto = funds.map((f) => ({ f, amount: plan.find((p) => p.fund_id === f.id)?.amount ?? 0 }));
+  const auto = funds.map((f) => ({ f, amount: plan.filter((p) => p.fund_id === f.id).reduce((t, p) => t + p.amount, 0), reserve: plan.find((p) => p.fund_id === f.id && p.reserve)?.amount ?? 0 }));
   const left = isNaN(minor) ? 0 : minor - auto.reduce((t, a) => t + a.amount, 0);
   return (
     <Modal open title="Split money into funds" onClose={onClose}>
@@ -121,7 +126,10 @@ function SplitModal({ funds, unallocated, onClose, onDone }: { funds: any[]; una
           {funds.map((f, i) => (
             <tr key={f.id}>
               <td className="px-2 py-1">{f.name}</td>
-              <td className="px-2 py-1 text-slate-500">{f.fixed_amount ? `Up to ${money(f.fixed_amount)}` : `${f.percent_bp / 100}%`}</td>
+              <td className="px-2 py-1 text-xs text-slate-500">
+                {fundMode(f) === 'target' ? `${f.fill_share_bp / 100}% until ${money(f.fixed_amount)}` : fundMode(f) === 'fixed' ? `Up to ${money(f.fixed_amount)}` : `${f.percent_bp / 100}%`}
+                {!custom && auto[i].reserve > 0 && <div className="text-emerald-700">incl. {money(auto[i].reserve)} from sales</div>}
+              </td>
               <td className="px-2 py-1">
                 {custom ? (
                   <Input inputMode="decimal" value={custom[f.id] ?? ''} onChange={(e) => setCustom({ ...custom, [f.id]: e.target.value })} />
@@ -133,7 +141,10 @@ function SplitModal({ funds, unallocated, onClose, onDone }: { funds: any[]; una
           ))}
         </Table>
         {!custom && funds.some((f) => f.fixed_amount) && (
-          <p className="text-xs text-slate-500">Fixed funds are filled up to their target first. The rest is split by percentage.{left > 0 ? ` ${money(left)} stays outside the funds.` : ''}</p>
+          <p className="text-xs text-slate-500">
+            Order: money set aside from sales, then fixed funds up to their amount, then target funds take their share until full, then the rest by percentage.
+            {left > 0 ? ` ${money(left)} stays outside the funds.` : ''}
+          </p>
         )}
         <button className="text-left text-xs text-violet-700 hover:underline" onClick={() => setCustom(custom ? null : Object.fromEntries(auto.map((a) => [a.f.id, String(a.amount / 100)])))}>
           {custom ? 'Use the percentages instead' : 'Change the amounts myself'}
@@ -221,7 +232,7 @@ function MoveModal({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
 function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => void; onDone: () => void }) {
   const act = useAction();
   const [rows, setRows] = useState(
-    funds.map((f) => ({ id: f.id, name: f.name, kind: f.fixed_amount ? 'fixed' : 'pct', pct: String(f.percent_bp / 100), fixed: f.fixed_amount ? String(f.fixed_amount / 100) : '', due: f.due_day ? String(f.due_day) : '', archived: !!f.archived_at })),
+    funds.map((f) => ({ id: f.id, name: f.name, kind: fundMode(f) as string, pct: String(f.percent_bp / 100), fixed: f.fixed_amount ? String(f.fixed_amount / 100) : '', due: f.due_day ? String(f.due_day) : '', share: f.fill_share_bp ? String(f.fill_share_bp / 100) : '60', perSale: f.per_sale_amount ? String(f.per_sale_amount / 100) : '', archived: !!f.archived_at })),
   );
   const pctRows = rows.filter((r) => !r.archived && r.kind === 'pct');
   const total = Math.round(pctRows.reduce((t, r) => t + (Number(r.pct) || 0), 0) * 100) / 100;
@@ -231,7 +242,7 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
     <Modal
       open
       title="Edit funds"
-      description="Each fund gets a percentage of what you split, or a fixed amount it is filled up to first (like Committee Rs 6,000)."
+      description="Percent: a share of every split. Fixed: filled up to an amount first (Committee Rs 6,000). Target: a share of every split until it reaches the amount (Semester Fee 60% until Rs 26,000)."
       onClose={onClose}
       footer={
         <>
@@ -247,8 +258,10 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
                       id: r.id,
                       name: r.name,
                       percent_bp: r.kind === 'pct' ? Math.round(Number(r.pct) * 100) : 0,
-                      fixed_amount: r.kind === 'fixed' ? toMinor(r.fixed) : null,
-                      due_day: r.kind === 'fixed' && r.due ? Number(r.due) : null,
+                      fixed_amount: r.kind !== 'pct' ? toMinor(r.fixed) : null,
+                      due_day: r.kind !== 'pct' && r.due ? Number(r.due) : null,
+                      fill_share_bp: r.kind === 'target' ? Math.round(Number(r.share) * 100) : null,
+                      per_sale_amount: r.kind !== 'pct' && r.perSale ? toMinor(r.perSale) : null,
                       archived: r.archived,
                     })),
                   },
@@ -275,9 +288,9 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
             </div>
             <div className="flex flex-wrap items-center gap-2 pl-10">
               <div className="flex rounded-xl bg-slate-100/70 p-1 text-xs font-semibold">
-                {(['pct', 'fixed'] as const).map((k) => (
+                {(['pct', 'fixed', 'target'] as const).map((k) => (
                   <button key={k} type="button" onClick={() => upd(i, 'kind', k)} className={`rounded-lg px-3 py-1.5 transition ${r.kind === k ? 'bg-white text-violet-700 shadow-sm' : 'text-slate-500'}`}>
-                    {k === 'pct' ? 'Percent' : 'Fixed'}
+                    {k === 'pct' ? 'Percent' : k === 'fixed' ? 'Fixed' : 'Target'}
                   </button>
                 ))}
               </div>
@@ -291,17 +304,30 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
                 />
                 <span className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-xs text-slate-400 ${r.kind === 'pct' ? 'right-3' : 'left-3'}`}>{r.kind === 'pct' ? '%' : 'Rs'}</span>
               </div>
-              {r.kind === 'fixed' && (
+              {r.kind === 'target' && (
                 <label className="flex items-center gap-2 text-xs text-slate-600">
-                  Due on day
-                  <Input inputMode="numeric" value={r.due} onChange={(e) => upd(i, 'due', e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="—" className="!h-9 !w-14 text-center" />
+                  Gets
+                  <Input inputMode="decimal" value={r.share} onChange={(e) => upd(i, 'share', e.target.value)} className="!h-9 !w-16 text-center" />
+                  % of each split until full
                 </label>
+              )}
+              {r.kind !== 'pct' && (
+                <>
+                  <label className="flex items-center gap-2 text-xs text-slate-600">
+                    Due on day
+                    <Input inputMode="numeric" value={r.due} onChange={(e) => upd(i, 'due', e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="—" className="!h-9 !w-14 text-center" />
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-slate-600">
+                    Set aside per sale Rs
+                    <Input inputMode="decimal" value={r.perSale} onChange={(e) => upd(i, 'perSale', e.target.value)} placeholder="—" className="!h-9 !w-20 text-center" />
+                  </label>
+                </>
               )}
             </div>
           </div>
         ))}
-        <p className="text-xs text-slate-500">Fixed funds are filled first, from the top down. Use ↑ to put the most important one first. "Due on day" is optional and gives you a reminder on the Dashboard.</p>
-        <button className="text-left text-xs text-violet-700 hover:underline" onClick={() => setRows([...rows, { id: undefined as any, name: '', kind: 'pct', pct: '0', fixed: '', due: '', archived: false }])}>+ Add a fund</button>
+        <p className="text-xs text-slate-500">Fixed: filled up to the amount first. Target: gets a share of every split until it reaches the amount, then 0%. Use ↑ to set which comes first. "Set aside per sale" builds up with every sale and goes in at your next split. "Due on day" adds a Dashboard reminder.</p>
+        <button className="text-left text-xs text-violet-700 hover:underline" onClick={() => setRows([...rows, { id: undefined as any, name: '', kind: 'pct', pct: '0', fixed: '', due: '', share: '60', perSale: '', archived: false }])}>+ Add a fund</button>
         <p className={`text-sm ${total === 100 || !pctRows.length ? 'text-emerald-700' : 'text-rose-700'}`}>
           Percentage funds: {total}% {total === 100 ? '✓' : '(must add up to 100%)'}
         </p>
