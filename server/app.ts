@@ -105,6 +105,7 @@ app.post('/month-lock', async (c) => {
 });
 app.get('/test-mode', async (c) => c.json(await testmode.testModeStatus(c.get('ctx'))));
 app.put('/test-mode', async (c) => c.json(await testmode.setTestMode(c.get('ctx'), await body(c))));
+app.get('/go-live', async (c) => c.json(await testmode.goLiveChecklist(c.get('ctx'))));
 app.post('/test-mode/reset', async (c) => c.json(await testmode.resetTestData(c.get('ctx'), await body(c))));
 const period = (c: any) => ({ from: c.req.query('from'), to: c.req.query('to') });
 app.get('/reports/profit', async (c) => c.json(await reports.profitReport(c.get('ctx'), period(c))));

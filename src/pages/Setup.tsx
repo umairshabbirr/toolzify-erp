@@ -1,4 +1,4 @@
-import { IconSetup } from '../icons.tsx';
+import { IconCheckCircle, IconChecklist, IconSetup } from '../icons.tsx';
 import { useState } from 'react';
 import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Table, Textarea, useAction, useApi } from '../ui.tsx';
@@ -15,6 +15,7 @@ export default function Setup() {
   return (
     <Page title="Setup" icon={<IconSetup />} accent="violet">
       <Alert>{accounts.error}</Alert>
+      <GoLiveChecklist reloadKey={accounts.data} />
       <TestMode />
       <OpeningBalances accounts={accounts.data ?? []} onDone={accounts.reload} />
 
@@ -417,6 +418,44 @@ function MonthLock() {
 }
 
 /** Before go-live: allow practice entries with earlier dates, and wipe them in one step. */
+/** Go-live checklist, worked out from your data. Shown until a week after go-live. */
+function GoLiveChecklist({ reloadKey }: { reloadKey: unknown }) {
+  const c = useApi<any>('/go-live', [reloadKey]);
+  const d = c.data;
+  if (!d || !d.go_live_date) return null;
+  const weekAfter = new Date(Date.parse(d.go_live_date + 'T00:00:00Z') + 7 * 86400000).toISOString().slice(0, 10);
+  if (d.today > weekAfter) return null;
+  const required = d.items.filter((i: any) => i.done !== null);
+  const doneCount = required.filter((i: any) => i.done).length;
+  return (
+    <Card
+      className="mb-5"
+      title={
+        <span className="flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-500/12 text-[17px] text-violet-700"><IconChecklist /></span>
+          Go-live checklist · {fmtDate(d.go_live_date)}
+          <Badge tone={doneCount === required.length ? 'green' : 'amber'}>{doneCount}/{required.length}</Badge>
+        </span>
+      }
+    >
+      <ul className="grid gap-x-6 gap-y-2 md:grid-cols-2">
+        {d.items.map((i: any) => (
+          <li key={i.key} className="flex items-start gap-2.5 text-sm">
+            <span className={`mt-0.5 text-[18px] ${i.done ? 'text-emerald-600' : i.done === false ? 'text-slate-300' : 'text-sky-500'}`}>
+              {i.done === null ? <span className="inline-block h-[18px] w-[18px] text-center text-xs leading-[18px]">○</span> : <IconCheckCircle weight={i.done ? 'fill' : 'regular'} />}
+            </span>
+            <span className="min-w-0">
+              <span className={`block ${i.done ? 'text-slate-500' : 'font-medium text-slate-800'}`}>{i.label}</span>
+              {i.detail && <span className="block text-xs text-slate-500">{i.detail}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-slate-500">Before you start on go-live day: delete test data (below), then enter opening balances dated {fmtDate(d.go_live_date)}. The ○ items are optional; fill them if they apply.</p>
+    </Card>
+  );
+}
+
 function TestMode() {
   const st = useApi<any>('/test-mode');
   const act = useAction();

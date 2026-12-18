@@ -94,3 +94,31 @@ export async function resetTestData(ctx: Ctx, body: any) {
   await ctx.db.batch(s);
   return testModeStatus(ctx);
 }
+
+/** What is ready for go-live, worked out from the data (nothing here changes anything). */
+export async function goLiveChecklist(ctx: Ctx) {
+  const goLive = await getSetting(ctx, 'go_live_date');
+  const n = async (sql: string, ...a: unknown[]) => (await one<{ n: number }>(ctx.db, sql, ...a))!.n;
+  const status = await testModeStatus(ctx);
+  const testLeft = Object.values(status.counts).reduce((t, x) => t + x, 0);
+  const moneyAccounts = await n("SELECT COUNT(*) AS n FROM accounts WHERE kind = 'money' AND archived_at IS NULL");
+  const withOpening = await n(
+    `SELECT COUNT(DISTINCT l.account_id) AS n FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id
+      WHERE e.type = 'opening' AND e.voided_by IS NULL AND a.kind = 'money'`,
+  );
+  return {
+    go_live_date: goLive,
+    today: ctx.today,
+    items: [
+      { key: 'accounts', label: 'Money accounts added', done: moneyAccounts > 0, detail: `${moneyAccounts} account${moneyAccounts === 1 ? '' : 's'}` },
+      { key: 'products', label: 'Products and prices added', done: (await n('SELECT COUNT(*) AS n FROM products WHERE archived_at IS NULL')) > 0, detail: `${await n('SELECT COUNT(*) AS n FROM products WHERE archived_at IS NULL')} products` },
+      { key: 'settings', label: 'WhatsApp number and reminder message set', done: !!(await getSetting(ctx, 'whatsapp_number')) && !!(await getSetting(ctx, 'reminder_template')) },
+      { key: 'test_data', label: 'Test data deleted', done: testLeft === 0, detail: testLeft ? `${testLeft} test records left` : 'Clean' },
+      { key: 'opening', label: 'Opening balance for every money account', done: moneyAccounts > 0 && withOpening >= moneyAccounts, detail: `${withOpening} of ${moneyAccounts} accounts` },
+      { key: 'receivables', label: 'What customers owed before go-live', done: null, detail: `${await n("SELECT COUNT(*) AS n FROM sales WHERE is_opening = 1 AND voided_at IS NULL")} entered (skip if nobody owes)` },
+      { key: 'payables', label: 'What you owed suppliers before go-live', done: null, detail: `${await n('SELECT COUNT(*) AS n FROM purchases WHERE is_opening = 1 AND voided_at IS NULL')} entered (skip if none)` },
+      { key: 'subscriptions', label: 'Running subscriptions carried in', done: null, detail: `${await n('SELECT COUNT(*) AS n FROM subscriptions WHERE is_opening = 1 AND final_status IS NULL')} entered` },
+      { key: 'inventory', label: 'Supplier accounts in Inventory', done: null, detail: `${await n('SELECT COUNT(*) AS n FROM inventory_accounts WHERE archived_at IS NULL')} accounts` },
+    ],
+  };
+}

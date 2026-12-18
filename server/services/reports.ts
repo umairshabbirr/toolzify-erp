@@ -215,7 +215,7 @@ export async function profitReport(ctx: Ctx, q: { from?: string; to?: string }) 
       GROUP BY a.id ORDER BY a.kind, total DESC`,
     from, to,
   );
-  const revenue = -rows.filter((r) => r.kind === 'revenue').reduce((t, r) => t + r.total, 0);
+  const revenue = -rows.filter((r) => r.kind === 'revenue').reduce((t, r) => t + r.total, 0) || 0;
   // Refunds sit in a contra-revenue account, so revenue above is already net of them.
   const refunds = rows.find((r) => r.system_key === 'refunds')?.total ?? 0;
   const refundCash = await one<{ t: number; n: number }>(
@@ -223,7 +223,7 @@ export async function profitReport(ctx: Ctx, q: { from?: string; to?: string }) 
     "SELECT COALESCE(SUM(cash_amount),0) AS t, COUNT(*) AS n FROM refunds WHERE status = 'approved' AND refund_date BETWEEN ? AND ?",
     from, to,
   );
-  const otherIncome = -rows.filter((r) => r.kind === 'income').reduce((t, r) => t + r.total, 0);
+  const otherIncome = -rows.filter((r) => r.kind === 'income').reduce((t, r) => t + r.total, 0) || 0;
   const expenses = rows.filter((r) => r.kind === 'expense' && r.total !== 0).map((r) => ({ name: r.name, total: r.total }));
   const expenseTotal = expenses.reduce((t, r) => t + r.total, 0);
   const withdrawals = rows.find((r) => r.system_key === 'drawings')?.total ?? 0;
