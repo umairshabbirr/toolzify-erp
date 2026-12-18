@@ -104,9 +104,7 @@ export function waLink(number: string | null | undefined, text: string): string 
   return `https://wa.me/${number.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 }
 
-export function fillTemplate(tpl: string, vars: Record<string, string>): string {
-  return tpl.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`);
-}
+export { fillTemplate } from '../shared/template.ts';
 
 /** Same rule as the server: a month is always 30 days, a year 365 days. */
 export function addDuration(start: string, value: number, unit: 'day' | 'month' | 'year'): string {

@@ -461,6 +461,8 @@ export async function listSubscriptions(ctx: Ctx, opts: { status?: string; custo
             (SELECT total FROM sales WHERE id = s.sale_id) AS sale_total,
             (SELECT i.code FROM account_assignments a JOIN inventory_accounts i ON i.id = a.account_id
               WHERE a.subscription_id = s.id AND a.released_at IS NULL ORDER BY a.id DESC LIMIT 1) AS inventory_code,
+            (SELECT i.login FROM account_assignments a JOIN inventory_accounts i ON i.id = a.account_id
+              WHERE a.subscription_id = s.id AND a.released_at IS NULL ORDER BY a.id DESC LIMIT 1) AS account_email,
             (SELECT r.number FROM refunds r WHERE r.subscription_id = s.id AND r.status = 'approved' AND r.ended_subscription = 1 ORDER BY r.id DESC LIMIT 1) AS refund_number
        FROM subscriptions s JOIN customers c ON c.id = s.customer_id
       WHERE ${where.join(' AND ')}

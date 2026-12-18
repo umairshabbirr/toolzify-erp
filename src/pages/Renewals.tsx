@@ -29,6 +29,7 @@ export default function Renewals() {
     fillTemplate((s.days_left < 0 ? settings.data?.reminder_template_expired : null) || settings.data?.reminder_template || '', {
       name: s.customer_name,
       product: s.product_name,
+      email: s.account_email ?? (s.account_note && s.account_note.includes('@') ? s.account_note : ''),
       expiry: fmtDate(s.expiry_date),
       price: (s.price / 100).toLocaleString('en-PK'),
       days: String(s.days_left),
@@ -79,14 +80,14 @@ export default function Renewals() {
                         </div>
                       )}
                     </dl>
-                    <div className="mt-3 grid grid-cols-2 gap-1.5 text-xs font-semibold">
-                      {link ? (
-                        <a href={link} target="_blank" rel="noreferrer" className="flex h-8 items-center justify-center rounded-xl bg-[#059669] text-[#fff] shadow-md shadow-emerald-600/25 transition hover:-translate-y-0.5">
-                          WhatsApp
-                        </a>
-                      ) : (
-                        <span className="flex h-8 items-center justify-center rounded-xl border border-dashed border-slate-300 font-medium text-slate-400" title="Add a phone or WhatsApp number on the customer">No number</span>
-                      )}
+                    {link ? (
+                      <a href={link} target="_blank" rel="noreferrer" className="mt-3 flex h-9 items-center justify-center gap-1.5 rounded-xl bg-[#059669] text-xs font-semibold text-[#fff] shadow-md shadow-emerald-600/25 transition hover:-translate-y-0.5">
+                        <IconWhatsapp size={15} /> Send Renewal Reminder
+                      </a>
+                    ) : (
+                      <Link to={`/customers/${s.customer_id}`} className="mt-3 flex h-9 items-center justify-center rounded-xl border border-dashed border-slate-300 text-xs font-medium text-slate-500" title="Add a phone or WhatsApp number on the customer">Add a WhatsApp number</Link>
+                    )}
+                    <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-xs font-semibold">
                       <button
                         className="brand-gradient flex h-8 items-center justify-center rounded-xl text-[#fff] shadow-md shadow-violet-700/25 transition hover:-translate-y-0.5"
                         onClick={() => nav(`/sales/new?renew=${s.id}&customer=${s.customer_id}&product=${s.product_id ?? ''}&price=${s.price}`)}
@@ -167,7 +168,7 @@ function RemindersDue({ rows, message, onDone }: { rows: any[] | null; message: 
                       onClick={() => log(s, 'sent')}
                       className={`inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#059669] px-3.5 text-xs font-semibold text-[#fff] shadow-md shadow-emerald-600/25 transition hover:-translate-y-0.5 ${busy === s.id ? 'pointer-events-none opacity-60' : ''}`}
                     >
-                      <IconWhatsapp size={16} /> Send
+                      <IconWhatsapp size={16} /> Send Renewal Reminder
                     </a>
                   ) : (
                     <Link to={`/customers/${s.customer_id}`} className="inline-flex h-9 items-center rounded-xl border border-dashed border-slate-300 px-3 text-xs text-slate-500" title="Add a WhatsApp number on the customer">Add number</Link>

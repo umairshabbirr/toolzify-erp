@@ -268,8 +268,8 @@ function Settings() {
         <Field label="Reminder days before expiry" hint="e.g. 7,3,1">
           <Input value={v.reminder_days ?? ''} onChange={set('reminder_days')} />
         </Field>
-        <Field label="Reminder message" help="You can use {name} {product} {expiry} {price} {days}. They are filled in for each customer.">
-          <Textarea rows={4} value={v.reminder_template ?? ''} onChange={set('reminder_template')} />
+        <Field label="Reminder message" help="{{Product Name}}, {{Account Email}} and {{Expiry Date}} are filled in for each customer ({name} {price} {days} also work). A line with no email is left out.">
+          <Textarea rows={11} value={v.reminder_template ?? ''} onChange={set('reminder_template')} />
         </Field>
         <Field label="Message after expiry" help="Sent once, within a week after a subscription expires.">
           <Textarea rows={3} value={v.reminder_template_expired ?? ''} onChange={set('reminder_template_expired')} />
