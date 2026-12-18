@@ -213,7 +213,6 @@ export async function customerAccounts(ctx: Ctx, customerId: number) {
  * otherwise the lowest free slot. `taken` tracks slots claimed earlier in the same request.
  */
 // Screen names reserved earlier in the same request, per account.
-const namesTaken = new WeakMap<object, Map<number, Set<string>>>();
 
 export async function buildAssignment(
   ctx: Ctx,
@@ -227,17 +226,7 @@ export async function buildAssignment(
   const live = await liveAssignments(ctx, [acc.id]);
   const used = new Set<number>([...live.map((a) => a.slot_no), ...(taken.get(acc.id) ?? [])]);
   const profile_name = str(o.profileName, 'Screen name', { max: 60 });
-  if (profile_name) {
-    // A screen name can only be in use once on an account (a renewal may keep its own).
-    const key = profile_name.toLowerCase();
-    const clash = live.find((a) => (a.profile_name ?? '').toLowerCase() === key && a.subscription_id !== o.replaces?.subscriptionId);
-    if (clash) throw bad(`Screen ${profile_name} on ${acc.code} is already used by ${clash.customer_name}. Pick another screen name.`);
-    if (!namesTaken.has(taken)) namesTaken.set(taken, new Map());
-    const names = namesTaken.get(taken)!;
-    if (!names.has(acc.id)) names.set(acc.id, new Set());
-    if (names.get(acc.id)!.has(key)) throw bad(`Screen ${profile_name} is entered twice for ${acc.code}`);
-    names.get(acc.id)!.add(key);
-  }
+  // Screen names may repeat on an account (2026-12-18 owner decision); the sale form warns past 2 uses.
   // A renewal's old subscription stops holding the slot in this same request, so its slot may be reused.
   let slot: number | null = null;
   const prefer = o.replaces?.slot;

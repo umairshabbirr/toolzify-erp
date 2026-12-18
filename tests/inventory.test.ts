@@ -117,9 +117,9 @@ test('Qty N: automatic picks different accounts; a chosen account can hold sever
   // Several screens on one chosen account (Netflix: pick the account, type the screen names).
   const s4 = await sales.createSale(ctx, { customer_id: sara.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, accounts: [a1.id, a1.id], profile_names: ['S2', 'S3'] }] });
   assert.deepEqual(s4.accounts.map((x: any) => [x.account_id, x.profile_name]), [[a1.id, 'S2'], [a1.id, 'S3']]);
-  // A screen name already in use on that account is refused, and so is the same name twice in one sale.
-  await assert.rejects(sales.createSale(ctx, { customer_id: ali.id, date: '2027-01-05', items: [{ product_id: nf.id, accounts: [a1.id], profile_names: ['s2'] }] }), /Screen s2 on ACC-\d+ is already used by Sara/);
-  await assert.rejects(sales.createSale(ctx, { customer_id: ali.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, accounts: [a3.id, a3.id], profile_names: ['S9', 'S9'] }] }), /entered twice/);
+  // Screen names may repeat on an account (owner decision 2026-12-18; the form only warns past 2 uses).
+  const dup = await sales.createSale(ctx, { customer_id: ali.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, accounts: [a3.id, a3.id], profile_names: ['S9', 'S9'] }] });
+  assert.deepEqual(dup.accounts.map((x: any) => x.profile_name), ['S9', 'S9']);
   // More screens than the account has free is refused.
   await assert.rejects(sales.createSale(ctx, { customer_id: ali.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, accounts: [a1.id, a1.id] }] }), /no free screen/);
   // More units than accounts: refused before anything is saved.

@@ -544,7 +544,7 @@ function itemAccount(it: Item, renewal: boolean): string {
 
 /**
  * Netflix-style assignment: tap the account (email + screens left), type the screen name(s), save.
- * Qty 2 = two screens on the same account. Screen names already in use on that account are refused.
+ * Qty 2 = two screens on the same account. Screen names may repeat; more than 2 uses of one name shows a warning.
  */
 function AccountChooser({ productId, customerId, renewal, item, onChange }: { productId: number; customerId: string; renewal: boolean; item: Item; onChange: (accounts: string[], profiles: string[]) => void }) {
   const list = useApi<any[]>(`/inventory/available?product_id=${productId}${customerId ? `&customer_id=${customerId}` : ''}`, [productId, customerId]);
@@ -560,7 +560,13 @@ function AccountChooser({ productId, customerId, renewal, item, onChange }: { pr
   }, [list.data, choice]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosen = accounts.find((a) => String(a.id) === choice);
   const inUse: string[] = chosen ? chosen.assignments.map((x: any) => x.profile_name).filter(Boolean) : [];
-  const clash = (v: string) => !!v.trim() && (inUse.some((u) => u.toLowerCase() === v.trim().toLowerCase()) || profiles.filter((p) => p.trim().toLowerCase() === v.trim().toLowerCase()).length > 1);
+  // The same screen name may be reused; only warn when one would be used more than 2 times on this account.
+  const uses = (v: string) => {
+    const k = v.trim().toLowerCase();
+    return k ? inUse.filter((u) => u.toLowerCase() === k).length + profiles.filter((p) => p.trim().toLowerCase() === k).length : 0;
+  };
+  const clash = (v: string) => uses(v) > 2;
+  const overused = [...new Set(profiles.filter(clash).map((p) => p.trim()))];
   const pick = (v: string) => onChange([v], profiles);
   const setProfile = (k: number, v: string) => {
     const p = [...profiles];
@@ -623,11 +629,15 @@ function AccountChooser({ productId, customerId, renewal, item, onChange }: { pr
                 onChange={(e) => setProfile(k, e.target.value)}
                 placeholder={`e.g. S${k + 1}`}
                 aria-label={`Screen name ${k + 1}`}
-                className={clash(v) ? '!border-rose-400 !ring-rose-300/40' : ''}
+                className={clash(v) ? '!border-amber-400 !ring-amber-300/40' : ''}
               />
             ))}
           </div>
-          {profiles.some(clash) && <p className="mt-1.5 text-xs font-medium text-rose-700">That screen name is already in use on this account.</p>}
+          {overused.length > 0 && (
+            <p className="mt-1.5 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+              ⚠ {overused.map((p) => `${p} would be used ${uses(p)} times`).join(', ')} on this account. You can still save.
+            </p>
+          )}
           {tooFew && (
             <p className="mt-1.5 text-xs font-medium text-rose-700">
               This account has {chosen.free} free screen{chosen.free === 1 ? '' : 's'}, but the quantity is {n}. Pick another account or lower the quantity.
