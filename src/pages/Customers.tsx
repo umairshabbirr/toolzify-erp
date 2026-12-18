@@ -244,6 +244,8 @@ export function CustomerDetail() {
   return (
     <Page
       title={d ? `${d.code} ${d.name}` : 'Customer'}
+      icon={<IconCustomers />}
+      accent="sky"
       subtitle={d && firstPurchase(d) ? <FirstPurchase date={firstPurchase(d)!} /> : undefined}
       actions={
         d && (
@@ -316,7 +318,7 @@ export function CustomerDetail() {
                     <td className="px-2 py-2">{p.sale_number}</td>
                     <td className="px-2 py-2">{p.account_name}</td>
                     <td className="px-2 py-2 text-right">{money(p.pkr_amount)}</td>
-                    <td className="px-2 py-2 text-right">{!p.voided_at && <Link className="text-violet-700 underline" target="_blank" to={`/receipt/${p.id}`}>Receipt</Link>}</td>
+                    <td className="px-2 py-2 text-right">{!p.voided_at && <Link className="font-semibold text-violet-700 hover:underline" target="_blank" to={`/receipt/${p.id}`}>Receipt</Link>}</td>
                   </tr>
                 ))}
               </Table>

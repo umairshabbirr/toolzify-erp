@@ -186,3 +186,19 @@ h1, h2 { font-family: var(--font-display); letter-spacing: -0.02em; }
   animation: dialog-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 .dark .picker-panel { background: rgb(34 22 64 / 0.94); border-color: rgb(255 255 255 / 0.09); box-shadow: 0 20px 50px -16px rgb(0 0 0 / 0.7); }
+
+/* ---- Alignment system ----
+   Kept in the base layer so a utility class on a cell (e.g. whitespace-normal) still wins. */
+@layer base {
+  /* Grid items may shrink below their content, so wide tables scroll inside their card
+     instead of pushing the page sideways on phones. */
+  .grid > * { min-width: 0; }
+  .data-table td {
+    white-space: nowrap;
+    vertical-align: middle;
+    font-variant-numeric: tabular-nums;
+  }
+}
+/* A text-only (ghost) button at the end of a header row lines up with the card's edge. */
+.card-actions > .btn-ghost:last-child,
+.page-actions > .btn-ghost:last-child { margin-right: -1rem; }

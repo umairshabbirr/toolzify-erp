@@ -33,12 +33,14 @@ export default function Reports() {
       </div>
       {needsRange && (
         <Card className="no-print mb-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <Field label="From"><Input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} /></Field>
-            <Field label="To"><Input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} /></Field>
-            <Button kind="ghost" onClick={() => setRange(monthRange(0))}>This month</Button>
-            <Button kind="ghost" onClick={() => setRange(monthRange(-1))}>Last month</Button>
-            <Button kind="ghost" onClick={() => window.print()}>Print</Button>
+          <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+            <Field label="From" className="sm:w-44"><Input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} /></Field>
+            <Field label="To" className="sm:w-44"><Input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} /></Field>
+            <div className="col-span-2 flex flex-wrap items-center gap-1 sm:ml-1">
+              <Button kind="ghost" onClick={() => setRange(monthRange(0))}>This month</Button>
+              <Button kind="ghost" onClick={() => setRange(monthRange(-1))}>Last month</Button>
+              <Button kind="ghost" onClick={() => window.print()}>Print</Button>
+            </div>
           </div>
         </Card>
       )}

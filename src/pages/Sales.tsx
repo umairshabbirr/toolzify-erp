@@ -37,7 +37,7 @@ export function SalesList() {
                 <Link className="text-violet-700 hover:underline" to={`/sales/${s.id}`}>
                   {s.number}
                 </Link>
-                {s.is_opening ? <Badge>opening</Badge> : null}
+                {s.is_opening ? <span className="ml-2"><Badge>opening</Badge></span> : null}
               </td>
               <td className="px-2 py-2">
                 {s.customer_code} {s.customer_name}
@@ -176,7 +176,7 @@ export function NewSale() {
     });
 
   return (
-    <Page title={renewId ? 'Renew subscription' : 'New sale'}>
+    <Page title={renewId ? 'Renew subscription' : 'New sale'} icon={<IconSales />} accent="indigo">
       <Alert>{a.error}</Alert>
       {renewId && <Alert tone="info">This sale renews an existing subscription. The new period starts the day after the old expiry (or today, if it already lapsed).</Alert>}
       <div className="grid gap-4 lg:grid-cols-3">
@@ -344,10 +344,11 @@ export function SaleDetail() {
   const [refundItem, setRefundItem] = useState<number | null | undefined>(undefined);
   const s = sale.data;
   const canRefund = s && !s.voided_at && !s.is_opening && s.total > 0 && s.refunded < s.total;
-  const subOf = (it: any) => s?.subscriptions.find((x: any) => x.sale_item_id === it.id) ?? s?.subscriptions.find((x: any) => !x.sale_item_id && x.product_id === it.product_id);
   return (
     <Page
       title={s ? `Sale ${s.number}` : 'Sale'}
+      icon={<IconSales />}
+      accent="indigo"
       actions={
         s &&
         !s.voided_at && (
@@ -371,19 +372,30 @@ export function SaleDetail() {
           <div className="space-y-4 lg:col-span-2">
             {s.voided_at && <Alert>Voided: {s.void_reason}</Alert>}
             <Card title="Items">
-              <Table head={['Item', 'Qty', 'Price', 'Total', '']}>
-                {s.items.map((it: any) => (
+              <Table head={[...(s.subscriptions.length ? ['Item', 'Expires', 'Remaining', 'Qty', 'Price', 'Total'] : ['Item', 'Qty', 'Price', 'Total']), '']}>
+                {itemsWithSubs(s).map(({ it, sub }) => (
                   <tr key={it.id}>
-                    <td className="px-2 py-2">
-                      {it.description}
-                      <WarrantyChip days={it.warranty_days} start={subOf(it)?.start_date ?? s.date} />
-                      {it.account_code && (
-                        <Link to={`/inventory?product=${it.product_id}`} className="ml-2 inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-700">
-                          {it.account_code}{it.slot_no ? ` · slot ${it.slot_no}` : ''}{it.profile_name ? ` · ${it.profile_name}` : ''}
-                        </Link>
+                    <td className="px-2 py-2.5">
+                      <div className="font-medium text-slate-900">{it.description}</div>
+                      {it.warranty_days != null && <div className="-ml-2 mt-1"><WarrantyChip days={it.warranty_days} start={sub?.start_date ?? s.date} /></div>}
+                      {(it.account_code || sub?.account_note) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {it.account_code && (
+                            <Link to={`/inventory?product=${it.product_id}`} className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-700">
+                              {it.account_code}{it.slot_no ? ` · slot ${it.slot_no}` : ''}{it.profile_name ? ` · ${it.profile_name}` : ''}
+                            </Link>
+                          )}
+                          {sub?.account_note && <span className="text-xs text-slate-500">{sub.account_note}</span>}
+                        </div>
                       )}
                     </td>
-                    <td className="px-2 py-2">{it.qty}</td>
+                    {s.subscriptions.length > 0 && (
+                      <>
+                        <td className="px-2 py-2">{sub ? fmtDate(sub.expiry_date) : <span className="text-slate-400">—</span>}</td>
+                        <td className="px-2 py-2">{sub ? <Remaining sub={sub} /> : <span className="text-slate-400">—</span>}</td>
+                      </>
+                    )}
+                    <td className="px-2 py-2 text-center">{it.qty}</td>
                     <td className="px-2 py-2 text-right">{money(it.unit_price)}</td>
                     <td className="px-2 py-2 text-right">{money(it.line_total)}</td>
                     <td className="px-2 py-2 text-right">
@@ -415,10 +427,10 @@ export function SaleDetail() {
                     <td className="space-x-2 whitespace-nowrap px-2 py-2 text-right">
                       {!p.voided_at && (
                         <>
-                          <Link className="text-violet-700 underline" to={`/receipt/${p.id}`} target="_blank">
+                          <Link className="font-semibold text-violet-700 hover:underline" to={`/receipt/${p.id}`} target="_blank">
                             Receipt
                           </Link>
-                          <button className="text-rose-700 underline" onClick={() => setVoidTarget({ kind: 'payment', id: p.id })}>
+                          <button className="font-semibold text-rose-700 hover:underline" onClick={() => setVoidTarget({ kind: 'payment', id: p.id })}>
                             Void
                           </button>
                         </>
@@ -431,23 +443,6 @@ export function SaleDetail() {
             {s.refunds.length > 0 && (
               <Card title="Refunds">
                 <RefundsTable rows={s.refunds.map((r: any) => ({ ...r, sale_number: null }))} onChanged={sale.reload} />
-              </Card>
-            )}
-            {s.subscriptions.length > 0 && (
-              <Card title="Subscriptions from this sale">
-                <Table head={['Product', 'Starts', 'Expires', 'Account', '']}>
-                  {s.subscriptions.map((x: any) => (
-                    <tr key={x.id}>
-                      <td className="px-2 py-2">{x.product_name}</td>
-                      <td className="px-2 py-2">{fmtDate(x.start_date)}</td>
-                      <td className="px-2 py-2">{fmtDate(x.expiry_date)}</td>
-                      <td className="px-2 py-2">{x.account_note}</td>
-                      <td className="px-2 py-2">
-                        {x.final_status === 'cancelled' && /^Refunded/.test(x.cancel_reason ?? '') ? <Badge tone="blue">refunded</Badge> : x.final_status ? <Badge tone={statusTone[x.final_status]}>{x.final_status}</Badge> : null}
-                      </td>
-                    </tr>
-                  ))}
-                </Table>
               </Card>
             )}
           </div>
@@ -638,4 +633,27 @@ function WarrantyField({ value, onChange, start, className = '' }: { value: stri
       <Input type="number" min={0} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} placeholder="None" />
     </Field>
   );
+}
+
+/** Pairs each sale line with the subscription it created (same product, in order). */
+function itemsWithSubs(s: any): { it: any; sub: any | null }[] {
+  const left = [...(s.subscriptions ?? [])];
+  return s.items.map((it: any) => {
+    let i = left.findIndex((x) => x.sale_item_id === it.id);
+    if (i < 0 && it.product_id != null) i = left.findIndex((x) => !x.sale_item_id && x.product_id === it.product_id);
+    return { it, sub: i >= 0 ? left.splice(i, 1)[0] : null };
+  });
+}
+
+/** Days from today (local date) to the expiry: "21 days left", "Expires today", "Expired 3 days ago". */
+function Remaining({ sub }: { sub: any }) {
+  if (sub.final_status === 'renewed') return <Badge tone="violet">Renewed</Badge>;
+  if (sub.final_status === 'cancelled') return /^Refunded/.test(sub.cancel_reason ?? '') ? <Badge tone="blue">Refunded</Badge> : <Badge>Cancelled</Badge>;
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const [y, m, d] = String(sub.expiry_date).split('-').map(Number);
+  const days = Math.round((Date.UTC(y, m - 1, d) - today) / 86400000);
+  if (days < 0) return <Badge tone="red">Expired {-days} day{days === -1 ? '' : 's'} ago</Badge>;
+  if (days === 0) return <Badge tone="amber">Expires today</Badge>;
+  return <Badge tone={days <= 7 ? 'amber' : 'green'}>{days} day{days === 1 ? '' : 's'} left</Badge>;
 }

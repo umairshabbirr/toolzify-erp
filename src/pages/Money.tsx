@@ -291,12 +291,8 @@ function UsdCard() {
   return (
     <Card title="USD accounts" className="mb-5">
       <Alert>{act.error || val.error}</Alert>
-      <div className="mb-3 flex flex-wrap items-end gap-3">
-        <div className="text-sm text-slate-600">
-          Latest rate: {d?.latest ? <b>Rs {(d.latest.rate / 10000).toLocaleString('en-PK')} per $1</b> : 'none yet'}
-          {d?.latest && <span className="text-slate-400"> ({fmtDate(d.latest.date)})</span>}
-        </div>
-        <Field label="Today's rate (PKR per 1 USD)" className="w-48">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <Field label="Today's rate (PKR per 1 USD)" className="w-full sm:w-56">
           <Input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
         </Field>
         <Button
@@ -306,6 +302,10 @@ function UsdCard() {
         >
           Save rate
         </Button>
+        <div className="flex h-10 items-center text-sm text-slate-500">
+          Latest:&nbsp;{d?.latest ? <b className="text-slate-700">Rs {(d.latest.rate / 10000).toLocaleString('en-PK')} per $1</b> : 'none yet'}
+          {d?.latest && <span className="ml-1 text-slate-400">({fmtDate(d.latest.date)})</span>}
+        </div>
       </div>
       <Table head={['Account', 'USD', 'Recorded PKR value', 'Worth today', 'Difference']}>
         {(d?.accounts ?? []).map((a: any) => (

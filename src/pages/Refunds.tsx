@@ -434,16 +434,38 @@ export function RefundsTable({ rows, onChanged, showCustomer, empty }: { rows: a
   const [approve, setApprove] = useState<any>(null);
   const [reject, setReject] = useState<any>(null);
   const [voidR, setVoidR] = useState<any>(null);
+
+  const actions = (r: any) => (
+    <>
+              {r.status === 'pending' && (
+                <span className="inline-flex gap-1">
+                  <Button className="!px-3 !py-1.5 text-xs" onClick={() => setApprove(r)}>Approve</Button>
+                  <Button kind="ghost" className="!px-2 !py-1.5 text-xs text-rose-700" onClick={() => setReject(r)}>Reject</Button>
+                </span>
+              )}
+              {r.status === 'approved' && (
+                <span className="inline-flex items-center gap-3">
+                  {waLink(r.whatsapp ?? r.phone, refundMessage(r)) && (
+                    <a className="text-emerald-600 hover:text-emerald-700" href={waLink(r.whatsapp ?? r.phone, refundMessage(r))!} target="_blank" rel="noreferrer" title="Tell the customer on WhatsApp">
+                      <IconWhatsapp size={18} />
+                    </a>
+                  )}
+                  <button className="text-xs text-rose-700 underline" onClick={() => setVoidR(r)}>Void</button>
+                </span>
+              )}
+    </>
+  );
   return (
     <>
-      <Table head={['Refund', showCustomer ? 'Customer' : 'Item', 'Why', 'Amount', 'Settled', 'Status', '']} empty={empty ?? 'No refunds.'}>
+      <Table head={showCustomer ? ['Refund', 'Customer', 'Why', 'Amount', 'Settled', 'Status', ''] : ['Refund', 'Why', 'Amount', 'Settled', 'Status']} empty={empty ?? 'No refunds.'}>
         {rows.map((r) => (
           <tr key={r.id} className={r.status === 'voided' || r.status === 'rejected' ? 'text-slate-400' : ''}>
             <td className="whitespace-nowrap px-2 py-2">
               <div className="font-medium text-slate-900">{r.number}</div>
               <div className="text-xs text-slate-500">{fmtDate(r.refund_date ?? r.issue_date)}</div>
+              {!showCustomer && <div className="max-w-[9rem] truncate text-xs text-slate-500">{r.item_description}</div>}
             </td>
-            <td className="px-2 py-2">
+            {showCustomer && <td className="px-2 py-2">
               {showCustomer && r.customer_id && (
                 <Link to={`/customers/${r.customer_id}`} className="block text-violet-700 hover:underline">{r.customer_code} {r.customer_name}</Link>
               )}
@@ -451,8 +473,8 @@ export function RefundsTable({ rows, onChanged, showCustomer, empty }: { rows: a
                 {r.item_description}
                 {r.sale_number && <> · <Link to={`/sales/${r.sale_id}`} className="text-violet-700 hover:underline">{r.sale_number}</Link></>}
               </div>
-            </td>
-            <td className="max-w-[14rem] px-2 py-2 text-xs">
+            </td>}
+            <td className={`${showCustomer ? 'max-w-[14rem]' : 'max-w-[11rem]'} px-2 py-2 text-xs`}>
               <div className="truncate text-slate-700" title={r.reason}>{r.reason}</div>
               <div className="text-slate-500">
                 {r.method === 'warranty' && r.warranty_days != null
@@ -477,25 +499,8 @@ export function RefundsTable({ rows, onChanged, showCustomer, empty }: { rows: a
                 '—'
               )}
             </td>
-            <td className="px-2 py-2"><Badge tone={refundTone[r.status]}>{r.status}</Badge></td>
-            <td className="whitespace-nowrap px-2 py-2 text-right">
-              {r.status === 'pending' && (
-                <span className="inline-flex gap-1">
-                  <Button className="!px-3 !py-1.5 text-xs" onClick={() => setApprove(r)}>Approve</Button>
-                  <Button kind="ghost" className="!px-2 !py-1.5 text-xs text-rose-700" onClick={() => setReject(r)}>Reject</Button>
-                </span>
-              )}
-              {r.status === 'approved' && (
-                <span className="inline-flex items-center gap-3">
-                  {waLink(r.whatsapp ?? r.phone, refundMessage(r)) && (
-                    <a className="text-emerald-600 hover:text-emerald-700" href={waLink(r.whatsapp ?? r.phone, refundMessage(r))!} target="_blank" rel="noreferrer" title="Tell the customer on WhatsApp">
-                      <IconWhatsapp size={18} />
-                    </a>
-                  )}
-                  <button className="text-xs text-rose-700 underline" onClick={() => setVoidR(r)}>Void</button>
-                </span>
-              )}
-            </td>
+            <td className="px-2 py-2"><Badge tone={refundTone[r.status]}>{r.status}</Badge>{!showCustomer && <div className="mt-1.5">{actions(r)}</div>}</td>
+            {showCustomer && <td className="whitespace-nowrap px-2 py-2 text-right">{actions(r)}</td>}
           </tr>
         ))}
       </Table>
