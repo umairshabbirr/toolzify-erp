@@ -34,7 +34,6 @@ const NAV: [string, string, ReactNode, string][] = [
   ['/funds', 'Funds', <IconFunds />, 'text-amber-500'],
   ['/reports', 'Reports', <IconReports />, 'text-rose-500'],
   ['/products', 'Products', <IconProducts />, 'text-teal-500'],
-  ['/inventory', 'Inventory', <IconVault />, 'text-indigo-500'],
   ['/suppliers', 'Suppliers', <IconTruck />, 'text-orange-500'],
 ];
 const NAV_BOTTOM: [string, string, ReactNode, string][] = [
@@ -69,6 +68,70 @@ export function greeting() {
 
 export function Wordmark({ className = '' }: { className?: string }) {
   return <span className={`wordmark ${className}`}>Toolzify</span>;
+}
+
+/**
+ * A main item with a submenu (Products > Inventory). Clicking the item opens its page and the submenu;
+ * the chevron only opens or closes it. It stays open while you are on any of its pages.
+ */
+function NavGroup({ to, label, icon, accent, items, onClick }: { to: string; label: string; icon: ReactNode; accent: string; items: [string, string, ReactNode][]; onClick: () => void }) {
+  const { pathname } = useLocation();
+  const onParent = pathname === to || pathname.startsWith(to + '/');
+  const onChild = items.some(([p]) => pathname === p || pathname.startsWith(p + '/'));
+  const [open, setOpen] = useState(onParent || onChild);
+  useEffect(() => {
+    if (onParent || onChild) setOpen(true);
+  }, [onParent, onChild]);
+  return (
+    <div>
+      <div
+        className={`group relative flex items-center rounded-2xl text-sm font-medium transition duration-200 ${
+          onParent ? 'brand-gradient text-[#fff] shadow-lg shadow-violet-700/30' : onChild ? 'bg-violet-500/10 text-violet-800 dark:text-violet-200' : 'text-slate-600 hover:bg-white/60 hover:text-slate-900 dark:hover:bg-white/5'
+        }`}
+      >
+        <NavLink to={to} onClick={() => { setOpen(true); onClick(); }} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3.5">
+          <span className={`text-[19px] transition group-hover:scale-110 ${onParent ? 'text-[#fff]' : accent}`}>{icon}</span>
+          {label}
+        </NavLink>
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          aria-label={open ? `Close ${label} menu` : `Open ${label} menu`}
+          className={`mr-1.5 flex h-7 w-7 items-center justify-center rounded-lg transition ${onParent ? 'text-[#fff]/85 hover:bg-white/15' : 'text-slate-400 hover:bg-slate-500/10 hover:text-slate-700'}`}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-300 ${open ? 'rotate-180' : ''}`}><path d="m6 9 6 6 6-6" /></svg>
+        </button>
+      </div>
+      <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
+        <div className="overflow-hidden">
+          <div className="relative ml-[1.55rem] mt-1 space-y-0.5 border-l border-violet-300/50 pl-2.5 dark:border-violet-400/25">
+            {items.map(([p, l, i]) => (
+              <NavLink
+                key={p}
+                to={p}
+                onClick={onClick}
+                tabIndex={open ? 0 : -1}
+                className={({ isActive }) =>
+                  `relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium transition ${
+                    isActive ? 'brand-gradient text-[#fff] shadow-md shadow-violet-700/25' : 'text-slate-500 hover:bg-white/60 hover:text-slate-900 dark:hover:bg-white/5'
+                  }`
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <span className={`absolute -left-[13px] top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full ${isActive ? 'bg-violet-500' : 'bg-violet-300/70'}`} />
+                    <span className={`text-[16px] ${isActive ? 'text-[#fff]' : 'text-indigo-500'}`}>{i}</span>
+                    {l}
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function NavItem({ to, label, icon, accent, onClick }: { to: string; label: string; icon: ReactNode; accent: string; onClick: () => void }) {
@@ -188,7 +251,13 @@ function Shell() {
             <button className="ml-auto rounded-xl p-1.5 text-slate-500 md:hidden" onClick={close} aria-label="Close menu"><IconClose size={20} /></button>
           </div>
           <nav className="no-scrollbar flex-1 space-y-1 overflow-y-auto">
-            {NAV.map(([to, label, icon, accent]) => <NavItem key={to} to={to} label={label} icon={icon} accent={accent} onClick={close} />)}
+            {NAV.map(([to, label, icon, accent]) =>
+              to === '/products' ? (
+                <NavGroup key={to} to={to} label={label} icon={icon} accent={accent} onClick={close} items={[['/inventory', 'Inventory', <IconVault />]]} />
+              ) : (
+                <NavItem key={to} to={to} label={label} icon={icon} accent={accent} onClick={close} />
+              ),
+            )}
           </nav>
           <div className="space-y-1 border-t border-slate-200/60 pt-3">
             {NAV_BOTTOM.map(([to, label, icon, accent]) => <NavItem key={to} to={to} label={label} icon={icon} accent={accent} onClick={close} />)}
