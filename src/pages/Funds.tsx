@@ -358,18 +358,18 @@ function GlowFund({ f }: { f: any }) {
         </svg>
       </div>
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-[13px] font-medium text-white/85">{f.name}</span>
-        {f.next_due && <span className="shrink-0 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-white/85 backdrop-blur-sm">Due {fmtDate(f.next_due)}</span>}
+        <span className="truncate text-[13px] font-medium text-[#fff]/85">{f.name}</span>
+        {f.next_due && <span className="shrink-0 rounded-full border border-[#fff]/20 bg-[#fff]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#fff]/85 backdrop-blur-sm">Due {fmtDate(f.next_due)}</span>}
       </div>
       <div className="mt-2 flex items-end gap-3">
         <span className="font-display text-[40px] font-light leading-none tracking-tight [text-shadow:0_2px_12px_rgba(20,8,40,0.45)]">{pct}%</span>
         <span className="pb-1 text-[13px] leading-tight [text-shadow:0_1px_8px_rgba(20,8,40,0.5)]">
-          <b className="font-semibold">{money(f.balance)}</b> <span className="text-white/70">of {money(f.fixed_amount)}</span>
+          <b className="font-semibold">{money(f.balance)}</b> <span className="text-[#fff]/70">of {money(f.fixed_amount)}</span>
         </span>
       </div>
-      <div className="mt-2 text-xs font-medium text-white/80 [text-shadow:0_1px_8px_rgba(20,8,40,0.5)]">
+      <div className="mt-2 text-xs font-medium text-[#fff]/80 [text-shadow:0_1px_8px_rgba(20,8,40,0.5)]">
         {left > 0 ? `${money(left)} left` : 'Target reached'}
-        {f.reserve_due > 0 && <span className="text-white/65"> · +{money(f.reserve_due)} waiting from sales</span>}
+        {f.reserve_due > 0 && <span className="text-[#fff]/65"> · +{money(f.reserve_due)} waiting from sales</span>}
       </div>
     </div>
   );

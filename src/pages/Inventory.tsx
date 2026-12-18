@@ -155,7 +155,7 @@ export default function Inventory() {
               <button
                 key={k}
                 onClick={() => setFilter(k)}
-                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-[13px] font-semibold capitalize transition ${filter === k ? 'bg-white text-slate-900 shadow-sm dark:bg-white/10' : 'text-slate-500 hover:text-slate-800'}`}
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-[13px] font-semibold capitalize transition ${filter === k ? 'bg-white text-slate-900 shadow-sm dark:bg-[#fff]/10' : 'text-slate-500 hover:text-slate-800'}`}
               >
                 {k}
                 <span className="rounded-full bg-slate-500/10 px-1.5 text-[11px] text-slate-500">{count(k)}</span>

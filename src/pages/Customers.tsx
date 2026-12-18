@@ -97,7 +97,7 @@ export function CustomersList() {
               <button
                 key={x.k}
                 onClick={() => setFilter(x.k)}
-                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-[13px] font-semibold transition ${filter === x.k ? 'bg-white text-slate-900 shadow-sm dark:bg-white/10' : 'text-slate-500 hover:text-slate-800'}`}
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-[13px] font-semibold transition ${filter === x.k ? 'bg-white text-slate-900 shadow-sm dark:bg-[#fff]/10' : 'text-slate-500 hover:text-slate-800'}`}
               >
                 {x.label}
                 <span className={`rounded-full px-1.5 text-[11px] ${filter === x.k ? (x.k === 'owing' ? 'bg-rose-500/10 text-rose-600' : 'bg-violet-500/10 text-violet-700') : 'bg-slate-500/10 text-slate-500'}`}>{x.n}</span>

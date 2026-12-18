@@ -89,10 +89,10 @@ function Kpi({ label, value, hint, tone, hero }: { label: string; value: ReactNo
   if (hero)
     return (
       <div className="brand-gradient relative overflow-hidden rounded-2xl px-4 py-3.5 text-[#fff] shadow-lg shadow-violet-700/25">
-        <div className="pointer-events-none absolute -right-6 -top-8 h-24 w-24 rounded-full bg-white/10" />
-        <div className="text-[12px] font-semibold uppercase tracking-wide text-white/75">{label}</div>
+        <div className="pointer-events-none absolute -right-6 -top-8 h-24 w-24 rounded-full bg-[#fff]/10" />
+        <div className="text-[12px] font-semibold uppercase tracking-wide text-[#fff]/75">{label}</div>
         <div className="font-display mt-0.5 text-[28px] font-semibold leading-tight tracking-tight">{value}</div>
-        {hint && <div className="mt-0.5 text-xs text-white/75">{hint}</div>}
+        {hint && <div className="mt-0.5 text-xs text-[#fff]/75">{hint}</div>}
       </div>
     );
   return (

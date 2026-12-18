@@ -61,7 +61,7 @@ export function WarrantyTimeline({ w, start, expiry }: { w: any; start: string; 
         >
           Day {w.days_used}
         </div>
-        <div className="flex h-3 w-full overflow-hidden rounded-full ring-1 ring-slate-300/40 dark:ring-white/10">
+        <div className="flex h-3 w-full overflow-hidden rounded-full ring-1 ring-slate-300/40 dark:ring-[#fff]/10">
           <div className="wt-used h-full transition-[width] duration-200" style={{ width: `${pct(used)}%` }} />
           <div className="wt-left h-full transition-[width] duration-200" style={{ width: `${pct(left)}%` }} />
           <div className="wt-gap h-full flex-1" style={{ width: `${pct(gap)}%` }} />
@@ -286,7 +286,7 @@ export function RefundModal({ open, onClose, sale, itemId, onDone }: { open: boo
         </div>
 
         <div className="space-y-3 md:col-span-2">
-          <div className="rounded-3xl border border-slate-200/70 bg-white/40 p-4 dark:bg-white/[0.03]">
+          <div className="rounded-3xl border border-slate-200/70 bg-white/40 p-4 dark:bg-[#fff]/[0.03]">
             {!ctx ? (
               <div className="skeleton h-40 rounded-2xl" />
             ) : (
