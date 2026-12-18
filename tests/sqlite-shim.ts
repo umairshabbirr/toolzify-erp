@@ -34,7 +34,9 @@ export function freshDb(): Db {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
   for (const f of readdirSync(new URL('../migrations/', import.meta.url)).sort()) {
-    db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
+    const sql = readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8');
+    if (sql.startsWith('-- seed-data')) continue; // business data (catalogue entries), not schema: tests start empty
+    db.exec(sql);
   }
   return {
     prepare: (sql: string) => new ShimStmt(db, sql),

@@ -246,6 +246,9 @@ export async function listProducts(ctx: Ctx, includeArchived = false) {
     const mine = accs.filter((a) => a.product_id === p.id);
     p.accounts_total = mine.length;
     p.accounts_available = mine.filter((a) => a.status === 'available').length;
+    const live = mine.filter((a) => a.status !== 'expired');
+    p.screens_total = live.reduce((t, a) => t + a.slots, 0);
+    p.screens_free = live.reduce((t, a) => t + a.free, 0);
   }
   return rows;
 }

@@ -14,7 +14,7 @@ import Renewals from './pages/Renewals.tsx';
 import { SalesList, NewSale, SaleDetail } from './pages/Sales.tsx';
 import { CustomersList, CustomerDetail } from './pages/Customers.tsx';
 import Money from './pages/Money.tsx';
-import Products from './pages/Products.tsx';
+import Products, { ProductDetail } from './pages/Products.tsx';
 import Setup from './pages/Setup.tsx';
 import Activity from './pages/Activity.tsx';
 import Receipt from './pages/Receipt.tsx';
@@ -258,6 +258,7 @@ function Shell() {
           <Route path="/funds" element={<Funds />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/products" element={<Products />} />
+          <Route path="/products/:id" element={<ProductDetail />} />
           <Route path="/inventory" element={<Inventory />} />
           <Route path="/suppliers" element={<SuppliersList />} />
           <Route path="/suppliers/:id" element={<SupplierDetail />} />

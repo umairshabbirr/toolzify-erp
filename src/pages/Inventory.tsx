@@ -195,7 +195,7 @@ export default function Inventory() {
   );
 }
 
-function AccountCard({ a, onEdit, onRelease }: { a: any; today: string; onEdit: () => void; onRelease: (s: any) => void }) {
+export function AccountCard({ a, onEdit, onRelease }: { a: any; today: string; onEdit: () => void; onRelease: (s: any) => void }) {
   const pct = a.purchase_cost ? Math.min(100, Math.round((a.recovered / a.purchase_cost) * 100)) : null;
   const slots = Array.from({ length: a.slots }, (_, i) => a.assignments.find((x: any) => x.slot_no === i + 1) ?? null);
   return (
@@ -270,7 +270,7 @@ function AccountCard({ a, onEdit, onRelease }: { a: any; today: string; onEdit: 
   );
 }
 
-function ReleaseModal({ slot, onClose, onDone }: { slot: any; onClose: () => void; onDone: () => void }) {
+export function ReleaseModal({ slot, onClose, onDone }: { slot: any; onClose: () => void; onDone: () => void }) {
   const act = useAction();
   const [reason, setReason] = useState('');
   return (
@@ -295,7 +295,7 @@ function ReleaseModal({ slot, onClose, onDone }: { slot: any; onClose: () => voi
   );
 }
 
-function AccountModal({ account, products, onClose, onDone }: { account: any; products: any[]; onClose: () => void; onDone: () => void }) {
+export function AccountModal({ account, products, onClose, onDone }: { account: any; products: any[]; onClose: () => void; onDone: () => void }) {
   const act = useAction();
   const isNew = !account.id;
   const [f, setF] = useState<Record<string, string>>({

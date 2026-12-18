@@ -1,6 +1,8 @@
-import { IconCustomers as IconUsers, IconProducts } from '../icons.tsx';
+import { IconArrowLeft, IconCaretRight, IconCustomers as IconUsers, IconProducts } from '../icons.tsx';
+import { ProductLogo } from '../productLogos.tsx';
+import { AccountCard, AccountModal, ReleaseModal } from './Inventory.tsx';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { api, money, plain, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Table, Textarea, useAction, useApi } from '../ui.tsx';
 
@@ -8,49 +10,127 @@ export default function Products() {
   const [showArchived, setShowArchived] = useState(false);
   const list = useApi<any[]>(`/products${showArchived ? '?archived=1' : ''}`);
   const [edit, setEdit] = useState<any>(null);
+  const [q, setQ] = useState('');
+  const query = q.trim().toLowerCase();
+  const rows = (list.data ?? []).filter((p) => !query || `${p.name} ${p.category ?? ''}`.toLowerCase().includes(query));
   return (
-    <Page title="Products" icon={<IconProducts />} accent="sky" actions={<Button onClick={() => setEdit({})}>Add product</Button>}>
+    <Page
+      title="Products"
+      subtitle={list.data ? `${list.data.filter((p) => !p.archived_at).length} products` : undefined}
+      icon={<IconProducts />}
+      accent="sky"
+      actions={<Button onClick={() => setEdit({})}>Add product</Button>}
+    >
       <Alert>{list.error}</Alert>
-      <Card>
-        <label className="mb-3 flex items-center gap-2 text-sm text-slate-600">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search products"
+          className="min-w-0 flex-1 rounded-2xl border border-slate-200/70 bg-white/60 px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-violet-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-violet-500/15 sm:max-w-xs"
+        />
+        <label className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived
         </label>
-        <Table head={['Product', 'Category', 'Type', 'Warranty', 'Price', 'Cost', '']} empty="No products yet. Add the services you sell, like Netflix 1 month.">
-          {(list.data ?? []).map((p) => (
-            <tr key={p.id} className={p.archived_at ? 'text-slate-400' : ''}>
-              <td className="px-2 py-2.5">
-                <div className="font-medium">{p.name} {p.archived_at && <Badge>archived</Badge>}</div>
-                {(!p.archived_at && p.accounts_total === 0) || p.accounts_total > 0 || !!p.shared_account ? (
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    {!p.archived_at && p.accounts_total === 0 && (
-                      <Link to={`/inventory?product=${p.id}&add=1`} className="text-[11px] font-semibold text-indigo-600 hover:underline">+ Add account</Link>
-                    )}
-                    {p.accounts_total > 0 && (
-                      <Link to={`/inventory?product=${p.id}`} className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-500/15">
-                        {p.accounts_available} of {p.accounts_total} account{p.accounts_total === 1 ? '' : 's'} available
-                      </Link>
-                    )}
-                    {!!p.shared_account && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-700" title="Cost recovery is tracked for this product">
-                        <IconUsers size={12} /> Shared · {p.seats_per_account} per account
+      </div>
+      {list.data && rows.length === 0 && (
+        <div className="glass rounded-3xl px-6 py-12 text-center text-sm text-slate-500">{list.data.length ? 'No products match' : 'No products yet. Add the services you sell, like Netflix.'}</div>
+      )}
+      <div className="stagger grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {rows.map((p) => (
+          <Link
+            key={p.id}
+            to={`/products/${p.id}`}
+            className={`glass group flex items-center gap-3 rounded-2xl p-3.5 transition hover:-translate-y-0.5 hover:border-violet-200/70 ${p.archived_at ? 'opacity-55' : ''}`}
+          >
+            <ProductLogo name={p.name} size={46} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-semibold text-slate-900">{p.name}</span>
+              <span className="block truncate text-xs text-slate-500">
+                {p.type === 'subscription' ? `${p.duration_value} ${p.duration_unit}${p.duration_value > 1 ? 's' : ''}` : 'No expiry'}
+                {p.default_price > 0 ? ` · ${money(p.default_price)}` : ''}
+                {p.archived_at ? ' · archived' : ''}
+              </span>
+              <span className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold">
+                {p.accounts_total > 0 ? (
+                  <>
+                    <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-indigo-700 dark:text-indigo-300">{p.accounts_total} account{p.accounts_total === 1 ? '' : 's'}</span>
+                    {p.screens_total > 0 && (
+                      <span className={`rounded-full px-2 py-0.5 ${p.screens_free ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-700'}`}>
+                        {p.screens_free} free
                       </span>
                     )}
-                  </div>
-                ) : null}
-              </td>
-              <td className="px-2 py-2 text-slate-600">{p.category || '—'}</td>
-              <td className="px-2 py-2">{p.type === 'subscription' ? `${p.duration_value} ${p.duration_unit}${p.duration_value > 1 ? 's' : ''}` : 'No expiry'}</td>
-              <td className="px-2 py-2">{p.warranty_days ? `${p.warranty_days} days` : <span className="text-slate-400">None</span>}</td>
-              <td className="px-2 py-2 text-right">{money(p.default_price)}</td>
-              <td className="px-2 py-2 text-right">{p.shared_account && p.account_cost != null ? <>{money(p.account_cost)} <span className="text-xs text-slate-500">per account</span></> : money(p.default_cost)}</td>
-              <td className="px-2 py-2 text-right">
-                <Button kind="ghost" onClick={() => setEdit(p)}>Edit</Button>
-              </td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
+                  </>
+                ) : (
+                  <span className="text-slate-400">No accounts yet</span>
+                )}
+              </span>
+            </span>
+            <IconCaretRight size={14} className="shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-violet-600" />
+          </Link>
+        ))}
+      </div>
       {edit && <ProductModal product={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); list.reload(); }} />}
+    </Page>
+  );
+}
+
+/** One product with all of its accounts (inventory), each with its own details and free screens. */
+export function ProductDetail() {
+  const { id } = useParams();
+  const products = useApi<any[]>('/products?archived=1');
+  const accounts = useApi<any[]>(`/inventory?product_id=${id}`, [id]);
+  const [edit, setEdit] = useState<any>(null);
+  const [editAcc, setEditAcc] = useState<any>(null);
+  const [release, setRelease] = useState<any>(null);
+  const p = (products.data ?? []).find((x) => String(x.id) === String(id));
+  const list = accounts.data ?? [];
+  const free = list.filter((a) => a.status !== 'expired').reduce((t, a) => t + a.free, 0);
+  return (
+    <Page
+      title={p?.name ?? 'Product'}
+      subtitle={<Link to="/products" className="inline-flex items-center gap-1 hover:text-violet-700"><IconArrowLeft size={14} /> All products</Link>}
+      icon={p ? <ProductLogo name={p.name} size={48} /> : <IconProducts />}
+      accent="sky"
+      actions={
+        p && (
+          <>
+            <Button kind="secondary" onClick={() => setEdit(p)}>Edit product</Button>
+            <Button onClick={() => setEditAcc({ product_id: String(p.id) })}>Add account</Button>
+          </>
+        )
+      }
+    >
+      <Alert>{products.error || accounts.error}</Alert>
+      {p && (
+        <div className="glass mb-4 grid grid-cols-2 divide-slate-500/10 rounded-2xl py-3 sm:grid-cols-4 sm:divide-x">
+          {[
+            ['Duration', p.type === 'subscription' ? `${p.duration_value} ${p.duration_unit}${p.duration_value > 1 ? 's' : ''}` : 'No expiry'],
+            ['Price', money(p.default_price)],
+            ['Accounts', String(list.length)],
+            ['Free screens', String(free)],
+          ].map(([k, v]) => (
+            <div key={k} className="min-w-0 px-4 py-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{k}</div>
+              <div className="font-display truncate text-lg font-semibold text-slate-900">{v}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {accounts.data && list.length === 0 ? (
+        <div className="glass flex flex-col items-center rounded-3xl px-6 py-12 text-center">
+          <p className="font-display text-base font-semibold text-slate-900">No accounts yet</p>
+          <p className="mt-1 text-sm text-slate-500">Add the {p?.name ?? ''} accounts you buy, then pick one on each sale.</p>
+          {p && <Button className="mt-4" onClick={() => setEditAcc({ product_id: String(p.id) })}>Add account</Button>}
+        </div>
+      ) : (
+        <div className="stagger grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {list.map((a) => <AccountCard key={a.id} a={a} today="" onEdit={() => setEditAcc(a)} onRelease={setRelease} />)}
+        </div>
+      )}
+      {edit && <ProductModal product={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); products.reload(); }} />}
+      {editAcc && <AccountModal account={editAcc} products={(products.data ?? []).filter((x) => !x.archived_at)} onClose={() => setEditAcc(null)} onDone={() => { setEditAcc(null); accounts.reload(); }} />}
+      {release && <ReleaseModal slot={release} onClose={() => setRelease(null)} onDone={() => { setRelease(null); accounts.reload(); }} />}
     </Page>
   );
 }
