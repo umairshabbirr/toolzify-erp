@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Skeleton
 import { OpeningSubscriptionModal } from './Renewals.tsx';
 import { Highlight, score } from '../CustomerPicker.tsx';
 import { Credentials } from './Inventory.tsx';
+import { RefundsTable } from './Refunds.tsx';
 
 const AVATAR_TONES = [
   'bg-violet-500/12 text-violet-700 ring-violet-500/20 dark:bg-violet-400/15 dark:text-violet-300',
@@ -260,7 +261,7 @@ export function CustomerDetail() {
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Stat label="Owes" value={money(d.balance)} tone={d.balance > 0 ? 'bad' : 'default'} />
-            <Stat label="Total bought" value={money(d.total_spent)} hint="Since go-live" />
+            <Stat label="Total bought" value={money(d.total_spent)} hint={d.total_refunded > 0 ? `After ${money(d.total_refunded)} refunded` : 'Since go-live'} />
             <Stat label="Active subscriptions" value={d.subscriptions.filter((s: any) => !s.final_status && s.expiry_date >= new Date().toISOString().slice(0, 10)).length} />
             <Stat label="WhatsApp" value={<span className="text-base">{d.whatsapp ?? d.phone ?? '—'}</span>} hint={d.email} />
           </div>
@@ -270,7 +271,7 @@ export function CustomerDetail() {
               <Table head={['Product', 'Period', 'Status']} empty="No subscriptions.">
                 {d.subscriptions.map((s: any) => {
                   const today = new Date().toISOString().slice(0, 10);
-                  const st = s.final_status ?? (s.expiry_date < today ? 'expired' : 'active');
+                  const st = s.refund_number && s.final_status === 'cancelled' ? 'refunded' : s.final_status ?? (s.expiry_date < today ? 'expired' : 'active');
                   return (
                     <tr key={s.id}>
                       <td className="px-2 py-2">
@@ -298,7 +299,10 @@ export function CustomerDetail() {
                       {s.account_codes && <div className="truncate font-mono text-[11px] font-semibold text-indigo-600">{s.account_codes}</div>}
                     </td>
                     <td className="px-2 py-2 text-right">{money(s.total)}</td>
-                    <td className="px-2 py-2 text-right">{!s.voided_at && s.total - s.paid > 0 ? money(s.total - s.paid) : '—'}</td>
+                    <td className="px-2 py-2 text-right">
+                      {!s.voided_at && s.total - s.paid - s.credited > 0 ? money(s.total - s.paid - s.credited) : '—'}
+                      {s.refunded > 0 && <div className="text-[11px] text-sky-700">−{money(s.refunded)} refunded</div>}
+                    </td>
                   </tr>
                 ))}
               </Table>
@@ -317,6 +321,11 @@ export function CustomerDetail() {
                 ))}
               </Table>
             </Card>
+            {d.refunds?.length > 0 && (
+              <Card title="Refunds" className="lg:col-span-2">
+                <RefundsTable rows={d.refunds} onChanged={c.reload} />
+              </Card>
+            )}
           </div>
           <EditCustomerModal open={edit} onClose={() => setEdit(false)} customer={d} onDone={c.reload} />
           <OpeningSubscriptionModal open={openSub} onClose={() => setOpenSub(false)} onDone={c.reload} customerId={d.id} />

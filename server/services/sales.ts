@@ -366,7 +366,9 @@ export async function getSale(ctx: Ctx, id: number) {
   sale.subscriptions = await all(ctx.db, 'SELECT * FROM subscriptions WHERE sale_id = ?', id);
   sale.refunds = await all(
     ctx.db,
-    'SELECT r.*, si.description AS item_description, a.name AS account_name FROM refunds r JOIN sale_items si ON si.id = r.sale_item_id LEFT JOIN accounts a ON a.id = r.account_id WHERE r.sale_id = ? ORDER BY r.id DESC',
+    `SELECT r.*, si.description AS item_description, a.name AS account_name, cu.name AS customer_name, cu.whatsapp, cu.phone
+       FROM refunds r JOIN sale_items si ON si.id = r.sale_item_id JOIN customers cu ON cu.id = r.customer_id LEFT JOIN accounts a ON a.id = r.account_id
+      WHERE r.sale_id = ? ORDER BY r.id DESC`,
     id,
   );
   return sale;

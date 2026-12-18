@@ -166,6 +166,11 @@ export const statusTone: Record<string, 'green' | 'amber' | 'red' | 'slate' | 'v
   'partly paid': 'amber',
   unpaid: 'red',
   void: 'slate',
+  refunded: 'blue',
+  pending: 'amber',
+  approved: 'green',
+  rejected: 'red',
+  voided: 'slate',
 };
 
 export function Table({ head, children, empty }: { head: ReactNode[]; children: ReactNode; empty?: string }) {

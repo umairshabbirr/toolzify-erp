@@ -225,8 +225,9 @@ export async function getCustomer(ctx: Ctx, id: number) {
   );
   c.refunds = await all(
     ctx.db,
-    `SELECT r.*, s.number AS sale_number, si.description AS item_description, a.name AS account_name
-       FROM refunds r JOIN sales s ON s.id = r.sale_id JOIN sale_items si ON si.id = r.sale_item_id LEFT JOIN accounts a ON a.id = r.account_id
+    `SELECT r.*, s.number AS sale_number, si.description AS item_description, a.name AS account_name, cu.name AS customer_name, cu.whatsapp, cu.phone
+       FROM refunds r JOIN sales s ON s.id = r.sale_id JOIN sale_items si ON si.id = r.sale_item_id JOIN customers cu ON cu.id = r.customer_id
+       LEFT JOIN accounts a ON a.id = r.account_id
       WHERE r.customer_id = ? ORDER BY r.id DESC`,
     id,
   );

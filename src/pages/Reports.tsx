@@ -58,7 +58,15 @@ function Profit({ q }: { q: string }) {
     <>
       <Alert>{r.error}</Alert>
       <div className="stagger mb-4 grid gap-4 sm:grid-cols-3">
-        <Stat label="Sales" value={money(d?.revenue)} hint={d?.other_income ? `+ ${money(d.other_income)} other income` : undefined} />
+        <Stat
+          label="Sales"
+          value={money(d?.revenue)}
+          hint={
+            d?.refunds
+              ? `${money(d.gross_sales)} sold − ${money(d.refunds)} refunded${d.other_income ? ` · + ${money(d.other_income)} other income` : ''}`
+              : d?.other_income ? `+ ${money(d.other_income)} other income` : undefined
+          }
+        />
         <Stat label="Business expenses" value={money(d?.expense_total)} />
         <Stat label="Profit" value={money(d?.profit)} tone={d && d.profit < 0 ? 'bad' : 'good'} />
       </div>
@@ -73,6 +81,9 @@ function Profit({ q }: { q: string }) {
         <Card title="Not part of profit">
           <ul className="space-y-2 text-sm">
             <li className="flex justify-between"><span>Cash received from customers</span><b>{money(d?.cash_received)}</b></li>
+            {d?.refunds_count > 0 && (
+              <li className="flex justify-between"><span>Refunds paid back ({d.refunds_count} refund{d.refunds_count === 1 ? '' : 's'})</span><b>{money(d.refunds_paid_back)}</b></li>
+            )}
             <li className="flex justify-between"><span>Owner withdrawals</span><b>{money(d?.owner_withdrawals)}</b></li>
             <li className="flex justify-between"><span>Owner capital put in</span><b>{money(d?.owner_capital)}</b></li>
           </ul>
@@ -175,11 +186,12 @@ function Trend() {
   return (
     <Card>
       <Alert>{r.error}</Alert>
-      <Table head={['Month', 'Sales', 'Received', 'Business costs', 'Profit', 'Personal spending', '']}>
+      <Table head={['Month', 'Sales', 'Refunds', 'Received', 'Business costs', 'Profit', 'Personal spending', '']}>
         {rows.map((m) => (
           <tr key={m.month}>
             <td className="px-2 py-2 whitespace-nowrap">{new Date(m.month + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })}</td>
             <td className="px-2 py-2">{money(m.sales)}</td>
+            <td className="px-2 py-2 text-slate-500">{m.refunds ? `−${money(m.refunds)}` : '—'}</td>
             <td className="px-2 py-2">{money(m.received)}</td>
             <td className="px-2 py-2">{money(m.business_expenses)}</td>
             <td className={`px-2 py-2 font-medium ${m.profit < 0 ? 'text-rose-700' : ''}`}>{money(m.profit)}</td>

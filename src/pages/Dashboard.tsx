@@ -1,4 +1,4 @@
-import { IconDashboard } from '../icons.tsx';
+import { IconDashboard, IconRefund } from '../icons.tsx';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { IconArrowRight as ArrowRight, IconBank as Landmark, IconCard as Banknote, IconFunds as PiggyBank, IconHandCoins as HandCoins, IconIn as ArrowDownLeft, IconMoney as Wallet, IconOut as ArrowUpRight, IconReceipt as Receipt, IconRenewals as CalendarClock, IconTrend as TrendingUp } from '../icons.tsx';
@@ -11,7 +11,7 @@ function Money({ v, currency }: { v: number; currency?: string }) {
 
 const TYPE_LABEL: Record<string, string> = {
   opening: 'Opening', sale: 'Sale', payment: 'Payment', transfer: 'Transfer', exchange: 'Exchange', expense: 'Expense', income: 'Income',
-  owner_withdrawal: 'Withdrawal', owner_capital: 'Capital', reversal: 'Void',
+  owner_withdrawal: 'Withdrawal', owner_capital: 'Capital', reversal: 'Void', refund: 'Refund',
 };
 
 export default function Dashboard() {
@@ -44,6 +44,15 @@ export default function Dashboard() {
               Start in <Link to="/setup" className="font-semibold underline">Setup</Link>: add your accounts (Easypaisa first). Opening balances go in on 1 Jan 2027.
             </Alert>
           )}
+          {d.refunds_pending > 0 && (
+            <Link to="/refunds?status=pending" className="glass mb-4 flex items-center gap-3 rounded-3xl px-5 py-3.5 text-sm transition hover:-translate-y-0.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#fda4af] to-[#e11d48] text-lg text-[#fff] shadow-lg shadow-rose-600/30"><IconRefund /></span>
+              <span className="flex-1 text-slate-700">
+                <b className="text-slate-900">{d.refunds_pending} refund{d.refunds_pending === 1 ? '' : 's'}</b> waiting for your review ({money(d.refunds_pending_amount)})
+              </span>
+              <ArrowRight className="text-violet-600" />
+            </Link>
+          )}
           <div className="stagger grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Stat label="Business money" value={<Money v={d.business_money} />} hint="All business accounts" icon={<Landmark />} accent="violet" />
             <Stat label="Personal money" value={<Money v={d.personal_money} />} hint="All personal accounts" icon={<Wallet />} accent="fuchsia" />
@@ -72,7 +81,7 @@ export default function Dashboard() {
             </Card>
             <Card className="animate-rise" title="This month">
               <div className="space-y-3">
-                <MonthRow icon={<TrendingUp size={18} />} label="Sales" sub={`${d.month_sales_count} sales, paid or not`} value={d.month_sales} />
+                <MonthRow icon={<TrendingUp size={18} />} label="Sales" sub={d.month_refunds > 0 ? `${d.month_sales_count} sales, after ${money(d.month_refunds)} refunded` : `${d.month_sales_count} sales, paid or not`} value={d.month_sales} />
                 <MonthRow icon={<ArrowDownLeft size={18} />} label="Money received" sub="Customer payments" value={d.month_received} tone="good" />
                 <MonthRow icon={<Receipt size={18} />} label="Business expenses" value={d.month_business_expenses} />
                 <div className="brand-gradient rounded-2xl p-4 text-[#fff] shadow-lg shadow-violet-700/25">

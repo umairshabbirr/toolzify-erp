@@ -15,7 +15,7 @@ export default function Products() {
         <label className="mb-3 flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived
         </label>
-        <Table head={['Product', 'Category', 'Type', 'Price', 'Cost', '']} empty="No products yet. Add the services you sell, like Netflix 1 month.">
+        <Table head={['Product', 'Category', 'Type', 'Warranty', 'Price', 'Cost', '']} empty="No products yet. Add the services you sell, like Netflix 1 month.">
           {(list.data ?? []).map((p) => (
             <tr key={p.id} className={p.archived_at ? 'text-slate-400' : ''}>
               <td className="px-2 py-2 font-medium">
@@ -36,6 +36,7 @@ export default function Products() {
               </td>
               <td className="px-2 py-2">{p.category}</td>
               <td className="px-2 py-2">{p.type === 'subscription' ? `${p.duration_value} ${p.duration_unit}${p.duration_value > 1 ? 's' : ''}` : 'No expiry'}</td>
+              <td className="px-2 py-2">{p.warranty_days ? `${p.warranty_days} days` : <span className="text-slate-400">None</span>}</td>
               <td className="px-2 py-2">{money(p.default_price)}</td>
               <td className="px-2 py-2">{p.shared_account && p.account_cost != null ? <>{money(p.account_cost)} <span className="text-xs text-slate-500">per account</span></> : money(p.default_cost)}</td>
               <td className="px-2 py-2 text-right">
@@ -64,6 +65,7 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
     description: product.description ?? '',
     seats_per_account: product.seats_per_account != null ? String(product.seats_per_account) : '',
     account_cost: product.account_cost != null ? plain(product.account_cost) : '',
+    warranty_days: product.warranty_days != null ? String(product.warranty_days) : '',
   });
   const [shared, setShared] = useState(!!product.shared_account);
   const set = (k: string) => (e: any) => setF((x) => ({ ...x, [k]: e.target.value }));
@@ -77,10 +79,12 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
         shared_account: shared,
         seats_per_account: shared ? Number(f.seats_per_account) || f.seats_per_account : null,
         account_cost: shared && f.account_cost ? toMinor(f.account_cost) : null,
+        warranty_days: f.warranty_days.trim() === '' ? null : Number(f.warranty_days),
         ...extra,
       };
       if (shared && Number.isNaN(body.account_cost)) throw new Error('Check the cost of one account');
       if (isNaN(body.default_price) || isNaN(body.default_cost)) throw new Error('Check the price and cost');
+      if (body.warranty_days !== null && (!Number.isInteger(body.warranty_days) || body.warranty_days < 0)) throw new Error('Warranty must be a whole number of days');
       await api(isNew ? '/products' : `/products/${product.id}`, { method: isNew ? 'POST' : 'PUT', body });
       onDone();
     });
@@ -124,6 +128,16 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
             <Input inputMode="decimal" value={shared ? '' : f.default_cost} onChange={set('default_cost')} disabled={shared} placeholder={shared ? 'Uses account cost' : ''} />
           </Field>
         </div>
+        <Field
+          label="Warranty (days)"
+          hint={
+            f.warranty_days && Number(f.warranty_days) > 0
+              ? `Refunds for a dead account are worked out for the first ${f.warranty_days} days. You can change it on each sale.`
+              : 'Leave blank for no warranty. You can still set one on a sale.'
+          }
+        >
+          <Input type="number" min={0} inputMode="numeric" value={f.warranty_days} onChange={set('warranty_days')} placeholder={f.type === 'subscription' && f.duration_unit === 'day' ? `e.g. ${Math.max(1, Number(f.duration_value) - 5)}` : 'e.g. 25'} />
+        </Field>
         <SharedAccount
           on={shared}
           setOn={setShared}
