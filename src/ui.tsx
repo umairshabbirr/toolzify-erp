@@ -27,8 +27,8 @@ export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
 
 export function Page({ title, subtitle, actions, children, icon, accent = 'violet' }: { title: string; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; icon?: ReactNode; accent?: Accent }) {
   return (
-    <div className="mx-auto max-w-7xl animate-rise px-4 pb-10 pt-4 md:px-8 md:pt-6">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div className="page-wrap mx-auto max-w-7xl animate-rise px-4 pb-10 pt-4 md:px-8 md:pt-6">
+      <div className="page-head mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3.5">
           {icon && <div className={`hidden h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br text-[24px] text-[#fff] shadow-lg sm:flex ${accents[accent]}`}>{icon}</div>}
           <div className="min-w-0">
