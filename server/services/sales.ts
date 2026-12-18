@@ -84,12 +84,22 @@ export async function createSale(ctx: Ctx, body: any) {
   await assertOperatingDate(ctx, d);
   if (!Array.isArray(body.items) || !body.items.length) throw bad('Add at least one product');
 
-  const renewFrom = body.renew_from_subscription_id
-    ? await one<any>(ctx.db, 'SELECT * FROM subscriptions WHERE id = ?', int(body.renew_from_subscription_id, 'Renewal'))
-    : null;
-  if (body.renew_from_subscription_id && !renewFrom) throw notFound('Subscription to renew');
-  if (renewFrom && renewFrom.final_status) throw bad(`That subscription is already ${renewFrom.final_status}`);
-  if (renewFrom && renewFrom.customer_id !== customer.id) throw bad('Renewal must be for the same customer');
+  // Renewals: one subscription (renew_from_subscription_id) or several at once (renew_from_subscription_ids,
+  // e.g. "Renew all" on a group of screens). Each unit of the matching product renews one of them, in order.
+  const renewIds: number[] = Array.isArray(body.renew_from_subscription_ids) && body.renew_from_subscription_ids.length
+    ? body.renew_from_subscription_ids.map((x: any) => int(x, 'Renewal'))
+    : body.renew_from_subscription_id ? [int(body.renew_from_subscription_id, 'Renewal')] : [];
+  if (new Set(renewIds).size !== renewIds.length) throw bad('The same subscription is listed twice');
+  if (renewIds.length > 100) throw bad('Renew 100 or fewer at once');
+  const renewFroms: any[] = [];
+  for (const rid of renewIds) {
+    const r = await one<any>(ctx.db, 'SELECT * FROM subscriptions WHERE id = ?', rid);
+    if (!r) throw notFound('Subscription to renew');
+    if (r.final_status) throw bad(`That subscription is already ${r.final_status}`);
+    if (r.customer_id !== customer.id) throw bad('Renewal must be for the same customer');
+    renewFroms.push(r);
+  }
+  const renewQueue = renewFroms.slice(); // taken one per unit of the same product
 
   const saleId = await ctx.alloc('sales');
   const items: any[] = [];
@@ -100,7 +110,6 @@ export async function createSale(ctx: Ctx, body: any) {
   let subtotal = 0;
   // Accounts already given to a unit in this sale, per product: each unit of a product gets its own account.
   const usedInSale = new Map<number, Set<number>>();
-  let renewalUsed = false;
   for (const [i, it] of body.items.entries()) {
     const product = it.product_id ? await one<any>(ctx.db, 'SELECT * FROM products WHERE id = ?', int(it.product_id, 'Product')) : null;
     if (it.product_id && !product) throw notFound('Product');
@@ -124,14 +133,21 @@ export async function createSale(ctx: Ctx, body: any) {
 
     // Account choice per unit: an id, 'auto' (next free account), 'keep' (renewal: same as before) or null (none).
     const norm = (v: any) => (v === 'auto' || v === 'keep' ? v : v === null || v === '' || v === undefined ? null : int(v, 'Account'));
-    const isRenewalItem = !!renewFrom && !renewalUsed && product?.id === renewFrom.product_id;
-    const prev = isRenewalItem ? await assignmentOfSubscription(ctx, renewFrom.id) : null;
+    // Which old subscription each unit renews (if any), and the screen it held.
+    const renewOf: (any | null)[] = Array.from({ length: units }, () => {
+      if (!product) return null;
+      const j = renewQueue.findIndex((r) => r.product_id === product.id);
+      return j < 0 ? null : renewQueue.splice(j, 1)[0];
+    });
+    const prevs: (any | null)[] = [];
+    for (const r of renewOf) prevs.push(r ? await assignmentOfSubscription(ctx, r.id) : null);
+    const prev = prevs.find(Boolean) ?? null; // 'keep' on a unit with no screen of its own uses this account
     let specs: any[];
     if (Array.isArray(it.accounts)) specs = Array.from({ length: units }, (_, k) => norm(k < it.accounts.length ? it.accounts[k] : 'auto'));
     else if (it.inventory_account_id !== undefined) {
       const first = norm(it.inventory_account_id);
       specs = Array.from({ length: units }, (_, k) => (k === 0 ? first : first === null ? null : 'auto'));
-    } else specs = Array.from({ length: units }, (_, k) => (k === 0 && prev ? 'keep' : null));
+    } else specs = Array.from({ length: units }, (_, k) => (prevs[k] ? 'keep' : null));
     const profiles: any[] = Array.isArray(it.profile_names) ? it.profile_names : [it.profile_name];
     if (specs.some((x) => x !== null) && !product) throw bad('Pick a product before choosing an account');
     if (product && specs.some((x) => x === 'auto') && (await accountCount(ctx, product.id)) === 0) {
@@ -140,17 +156,17 @@ export async function createSale(ctx: Ctx, body: any) {
     if (product && !usedInSale.has(product.id)) usedInSale.set(product.id, new Set());
     const used = product ? usedInSale.get(product.id)! : new Set<number>();
 
-    const unitRows: { itemId: number; subId: number | null; renewal: boolean }[] = [];
+    const unitRows: { itemId: number; subId: number | null; renewal: any | null }[] = [];
     for (let k = 0; k < units; k++) {
       const itemId = await ctx.alloc('sale_items');
       items.push({ id: itemId, product_id: product?.id ?? null, description, qty: lineQty, unit_price, line_total: lineQty * unit_price, warranty_days });
       let subId: number | null = null;
-      const renewal = isRenewalItem && k === 0;
+      const renewal = renewOf[k];
       if (isSub) {
         let start = it.start_date ? date(it.start_date, 'Start date') : d;
         if (renewal && !it.start_date) {
           // Renewal continues from the old expiry; if it already lapsed, from the sale date.
-          const nextDay = addDuration(renewFrom.expiry_date, 1, 'day');
+          const nextDay = addDuration(renewal.expiry_date, 1, 'day');
           start = nextDay > d ? nextDay : d;
         }
         // Expiry = start + duration (as chosen on the sale, else the product's). A typed expiry date still wins.
@@ -175,13 +191,12 @@ export async function createSale(ctx: Ctx, body: any) {
       }
       unitRows.push({ itemId, subId, renewal });
     }
-    if (isRenewalItem) renewalUsed = true;
 
     // Chosen accounts first (so they're reserved), then the automatic ones from what is left.
     const assignOne = async (k: number, accountId: number, replaces: any) => {
       const a = await buildAssignment(
         ctx,
-        { accountId, productId: product.id, customerId: customer.id, subscriptionId: unitRows[k].subId, saleItemId: unitRows[k].itemId, profileName: profiles[k] ?? (k === 0 && specs[k] === 'keep' ? prev?.profile_name : undefined), replaces },
+        { accountId, productId: product.id, customerId: customer.id, subscriptionId: unitRows[k].subId, saleItemId: unitRows[k].itemId, profileName: profiles[k] ?? (specs[k] === 'keep' ? (prevs[k] ?? (k === 0 ? prev : null))?.profile_name : undefined), replaces },
         taken,
       );
       used.add(accountId);
@@ -191,11 +206,13 @@ export async function createSale(ctx: Ctx, body: any) {
     for (let k = 0; k < units; k++) {
       let spec = specs[k];
       if (spec === 'keep') {
-        if (!prev) { specs[k] = 'auto'; continue; }
-        spec = prev.account_id;
+        const own = prevs[k] ?? prev;
+        if (!own) { specs[k] = 'auto'; continue; }
+        spec = own.account_id;
       }
       if (typeof spec !== 'number') continue;
-      await assignOne(k, spec, prev && unitRows[k].renewal && prev.account_id === spec ? { subscriptionId: renewFrom.id, slot: prev.slot_no } : null);
+      const p = prevs[k];
+      await assignOne(k, spec, p && p.account_id === spec ? { subscriptionId: renewOf[k].id, slot: p.slot_no } : null);
     }
     const autoUnits = specs.map((x, k) => (x === 'auto' ? k : -1)).filter((k) => k >= 0);
     if (autoUnits.length) {
@@ -245,14 +262,16 @@ export async function createSale(ctx: Ctx, body: any) {
         ctx.db,
         `INSERT INTO subscriptions (id, customer_id, product_id, product_name, sale_id, sale_item_id, start_date, expiry_date, price, renewed_from_id, account_note)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        s.id, customer.id, s.product_id, s.product_name, saleId, s.sale_item_id, s.start_date, s.expiry_date, s.price, isRenewal ? renewFrom.id : null, s.account_note ?? (isRenewal ? renewFrom.account_note : null),
+        s.id, customer.id, s.product_id, s.product_name, saleId, s.sale_item_id, s.start_date, s.expiry_date, s.price, isRenewal ? s.renewal.id : null, s.account_note ?? (isRenewal ? s.renewal.account_note : null),
       ),
     );
     if (isRenewal) {
-      stmts.push(stmt(ctx.db, "UPDATE subscriptions SET final_status = 'renewed', renewed_to_id = ? WHERE id = ? AND final_status IS NULL", s.id, renewFrom.id));
+      stmts.push(stmt(ctx.db, "UPDATE subscriptions SET final_status = 'renewed', renewed_to_id = ? WHERE id = ? AND final_status IS NULL", s.id, s.renewal.id));
     }
   }
-  if (renewFrom && !subs.some((s) => s.product_id === renewFrom.product_id)) throw bad('A renewal must include the same product');
+  if (renewQueue.length) {
+    throw bad(renewFroms.length === 1 ? 'A renewal must include the same product' : `Qty must cover every screen being renewed (${renewQueue.length} left over)`);
+  }
   stmts.push(...assignStmts); // after the subscriptions they point at
 
   let payment: { id: number; number: string } | null = null;
@@ -261,7 +280,7 @@ export async function createSale(ctx: Ctx, body: any) {
     stmts.push(...p.stmts);
     payment = { id: p.id, number: p.number };
   }
-  stmts.push(audit(ctx, 'create', 'sale', saleId, null, { number, customer_id: customer.id, date: d, items, discount, total, subscriptions: subs, accounts: assigned, payment, renew_from: renewFrom?.id ?? null, entry_id: entryId }));
+  stmts.push(audit(ctx, 'create', 'sale', saleId, null, { number, customer_id: customer.id, date: d, items, discount, total, subscriptions: subs.map(({ renewal, ...s }) => ({ ...s, renewed_from_id: renewal?.id ?? null })), accounts: assigned, payment, renew_from: renewIds.length > 1 ? renewIds : renewIds[0] ?? null, entry_id: entryId }));
   await ctx.db.batch(stmts);
   return { id: saleId, number, total, payment, subscriptions: subs, accounts: assigned };
 }
@@ -463,6 +482,8 @@ export async function listSubscriptions(ctx: Ctx, opts: { status?: string; custo
               WHERE a.subscription_id = s.id AND a.released_at IS NULL ORDER BY a.id DESC LIMIT 1) AS inventory_code,
             (SELECT i.login FROM account_assignments a JOIN inventory_accounts i ON i.id = a.account_id
               WHERE a.subscription_id = s.id AND a.released_at IS NULL ORDER BY a.id DESC LIMIT 1) AS account_email,
+            (SELECT a.profile_name FROM account_assignments a
+              WHERE a.subscription_id = s.id AND a.released_at IS NULL ORDER BY a.id DESC LIMIT 1) AS profile_name,
             (SELECT r.number FROM refunds r WHERE r.subscription_id = s.id AND r.status = 'approved' AND r.ended_subscription = 1 ORDER BY r.id DESC LIMIT 1) AS refund_number
        FROM subscriptions s JOIN customers c ON c.id = s.customer_id
       WHERE ${where.join(' AND ')}

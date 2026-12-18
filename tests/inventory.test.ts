@@ -132,3 +132,36 @@ test('Qty N: automatic picks different accounts; a chosen account can hold sever
   assert.equal(s3.subscriptions.length, 2);
   void a3;
 });
+
+test('renew all: one sale renews every screen of a group, each on its own screen and dates', async () => {
+  const db = freshDb() as any;
+  const ctx = at(db, '2027-01-05');
+  const nf = await catalog.createProduct(ctx, { name: 'Group Netflix', type: 'subscription', duration_value: 1, duration_unit: 'month', default_price: 50000, shared_account: true, seats_per_account: 5 });
+  const acc = await inv.createAccount(ctx, { product_id: nf.id, login: 'fam@nf.com', password: 'pw' });
+  const ali = await catalog.createCustomer(ctx, { name: 'Ali' });
+  const first = await sales.createSale(ctx, { customer_id: ali.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 3, accounts: [acc.id, acc.id, acc.id], profile_names: ['S1', 'S2', 'S3'] }] });
+  const ids = first.subscriptions.map((s: any) => s.id);
+  assert.equal(ids.length, 3);
+
+  // Qty must cover every screen; nothing is half-renewed.
+  await assert.rejects(sales.createSale(ctx, { customer_id: ali.id, date: '2027-01-05', renew_from_subscription_ids: ids, items: [{ product_id: nf.id, qty: 2, accounts: ['keep', 'keep'] }] }), /cover every screen/);
+  await assert.rejects(sales.createSale(ctx, { customer_id: ali.id, renew_from_subscription_ids: [ids[0], ids[0]], items: [{ product_id: nf.id }] }), /listed twice/);
+
+  const ctx2 = at(db, '2027-02-01');
+  const r = await sales.createSale(ctx2, { customer_id: ali.id, date: '2027-02-01', renew_from_subscription_ids: ids, items: [{ product_id: nf.id, qty: 3, accounts: ['keep', 'keep', 'keep'] }] });
+  assert.equal(r.subscriptions.length, 3);
+  // Same renewal rule as a single renewal: starts the day after the old expiry.
+  for (const s of r.subscriptions) assert.equal(s.start_date, '2027-02-05');
+  assert.deepEqual(r.accounts.map((a: any) => [a.slot_no, a.profile_name]), first.accounts.map((a: any) => [a.slot_no, a.profile_name]));
+  for (const [k, id] of ids.entries()) {
+    const [old] = await all<any>(db, 'SELECT final_status, renewed_to_id FROM subscriptions WHERE id = ?', id);
+    assert.equal(old.final_status, 'renewed');
+    assert.equal(old.renewed_to_id, r.subscriptions[k].id);
+  }
+  const [row] = await inv.listAccounts(ctx2);
+  assert.equal(row.used, 3, 'renewed screens replace the old ones, not add to them');
+
+  // Voiding the bulk renewal puts all three back on the board.
+  await sales.voidSale(ctx2, r.id, { reason: 'test' });
+  for (const id of ids) assert.equal((await all<any>(db, 'SELECT final_status FROM subscriptions WHERE id = ?', id))[0].final_status, null);
+});

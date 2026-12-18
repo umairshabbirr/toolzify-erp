@@ -83,10 +83,12 @@ export function NewSale() {
   const accounts = useApi<any[]>('/accounts');
   const me = useApi<any>('/me');
   const renewId = params.get('renew');
+  // "Renew all" passes several ids (one per screen); each screen continues its own subscription.
+  const renewIds = (renewId ?? '').split(',').map(Number).filter((x) => x > 0);
   const [customerId, setCustomerId] = useState(params.get('customer') ?? '');
   const [date, setDate] = useState('');
   const [items, setItems] = useState<Item[]>([
-    { ...blankItem(), product_id: params.get('product') ?? '', unit_price: params.get('price') ? String(Number(params.get('price')) / 100) : '' },
+    { ...blankItem(), product_id: params.get('product') ?? '', qty: String(Math.max(1, renewIds.length)), unit_price: params.get('price') ? String(Number(params.get('price')) / 100) : '' },
   ]);
   const [discount, setDiscount] = useState('');
   const [notes, setNotes] = useState('');
@@ -132,7 +134,7 @@ export function NewSale() {
         date,
         discount: disc,
         notes,
-        renew_from_subscription_id: renewId ? Number(renewId) : undefined,
+        ...(renewIds.length > 1 ? { renew_from_subscription_ids: renewIds } : { renew_from_subscription_id: renewIds[0] || undefined }),
         items: items.map((it) => {
           const price = toMinor(it.unit_price);
           if (isNaN(price)) throw new Error('Check the prices');
@@ -186,9 +188,9 @@ export function NewSale() {
     });
 
   return (
-    <Page title={renewId ? 'Renew subscription' : 'New sale'} icon={<IconSales />} accent="indigo">
+    <Page title={renewIds.length > 1 ? `Renew ${renewIds.length} screens` : renewId ? 'Renew subscription' : 'New sale'} icon={<IconSales />} accent="indigo">
       <Alert>{a.error}</Alert>
-      {renewId && <Alert tone="info">Renewal: the new period starts after the old expiry.<HelpTip>Or today, if it already lapsed.</HelpTip></Alert>}
+      {renewId && <Alert tone="info">{renewIds.length > 1 ? `Renewing ${renewIds.length} screens. Each starts after its old expiry.` : 'Renewal: the new period starts after the old expiry.'}<HelpTip>Or today, if it already lapsed. Keep Qty at {Math.max(1, renewIds.length)} so every screen is renewed.</HelpTip></Alert>}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card title="Customer">
@@ -589,7 +591,7 @@ function AccountChooser({ productId, customerId, renewal, item, onChange }: { pr
             <button type="button" className={card(choice === 'keep')} onClick={() => pick('keep')}>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-slate-800">Same account as before</span>
-                <span className="block text-xs text-slate-500">Keeps their screen</span>
+                <span className="block text-xs text-slate-500">{n > 1 ? "Keeps their screens" : "Keeps their screen"}</span>
               </span>
             </button>
           )}
