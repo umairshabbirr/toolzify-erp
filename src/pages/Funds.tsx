@@ -1,5 +1,5 @@
 import { IconFunds } from '../icons.tsx';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { fundMode, percentTotalOk, splitPlan } from '../../shared/funds.ts';
 import { api, fmtDate, money, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, HelpTip, Input, Modal, Page, Select, Table, useAction, useApi } from '../ui.tsx';
@@ -42,26 +42,8 @@ export default function Funds() {
         ))}
       </div>
       {active.some((f: any) => f.fixed_amount) && (
-        <div className="stagger mb-3 grid gap-3 md:grid-cols-2">
-          {active.filter((f: any) => f.fixed_amount).map((f: any) => {
-            const pct = Math.max(0, Math.min(100, Math.floor((Math.max(0, f.balance) / f.fixed_amount) * 100)));
-            const left = f.fixed_amount - f.balance;
-            return (
-              <div key={f.id} className="glass flex items-center gap-4 rounded-3xl px-5 py-4 transition hover:-translate-y-0.5">
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{f.name}</div>
-                  <div className={`font-display mt-1 text-2xl font-semibold leading-tight ${f.balance < 0 ? 'text-rose-700' : 'text-slate-900'}`}>{money(f.balance)}</div>
-                  <div className="text-xs text-slate-500">of {money(f.fixed_amount)}</div>
-                  <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-medium">
-                    <span className={`rounded-lg px-2 py-1 ${left > 0 ? 'bg-violet-500/10 text-violet-700 dark:text-violet-300' : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'}`}>{left > 0 ? `${money(left)} left` : 'Target reached'}</span>
-                    {f.next_due && <span className="rounded-lg bg-slate-500/10 px-2 py-1 text-slate-600">Due {fmtDate(f.next_due)}</span>}
-                    {f.reserve_due > 0 && <span className="rounded-lg bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-400" title="Set aside from sales, goes in at the next split">+{money(f.reserve_due)} waiting</span>}
-                  </div>
-                </div>
-                <WaterOrb level={Math.max(0, f.balance) / f.fixed_amount} pct={pct} />
-              </div>
-            );
-          })}
+        <div className="stagger mb-3 grid gap-3 sm:grid-cols-2">
+          {active.filter((f: any) => f.fixed_amount).map((f: any) => <GlowFund key={f.id} f={f} />)}
         </div>
       )}
       <div className="stagger mb-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -350,69 +332,45 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
 }
 
 /**
- * A round glass that fills with softly moving purple water (two wave layers + a gentle bob).
- * level = balance ÷ target, clamped to 0–1 and clipped to the glass, so it can never spill out.
- * Pure SVG + CSS transforms, so it stays smooth on phones; motion stops when the device asks for reduced motion.
+ * A target fund as a dark card with glowing purple liquid rising from the bottom (two drifting
+ * light layers and a soft wave edge). The liquid height is the real balance ÷ target, clamped to the
+ * card, so it never spills; a thin base glow shows even at a few percent. Text sits on top.
+ * CSS transforms only, so it stays smooth on phones; motion stops when the device asks for reduced motion.
  */
-function WaterOrb({ level, pct }: { level: number; pct: number }) {
-  const uid = useId().replace(/:/g, '');
-  const raw = Math.max(0, Math.min(1, isFinite(level) ? level : 0));
-  const target = raw > 0 ? Math.max(raw, 0.05) : 0; // a little water always shows once there is any money
+function GlowFund({ f }: { f: any }) {
+  const ratio = Math.max(0, Math.min(1, f.fixed_amount ? Math.max(0, f.balance) / f.fixed_amount : 0));
+  const pct = Math.floor(ratio * 100);
+  const left = f.fixed_amount - f.balance;
   const [shown, setShown] = useState(0);
   useEffect(() => {
-    const t = requestAnimationFrame(() => setShown(target));
+    const t = requestAnimationFrame(() => setShown(ratio));
     return () => cancelAnimationFrame(t);
-  }, [target]);
-  // Glass interior is a circle of r=38 at (50,50): y 12 (top) to 88 (bottom). Full sits above the top so no gap shows.
-  const y = shown >= 1 ? 4 : 88 - shown * 76;
-  const wave = 'M0,6 Q12.5,1.5 25,6 T50,6 T75,6 T100,6 T125,6 T150,6 T175,6 T200,6 V120 H0 Z';
-  const C = 2 * Math.PI * 46;
-  const onWater = shown > 0.62;
+  }, [ratio]);
+  const height = 22 + shown * 78; // % of the card: a base glow, then up to the top when full
   return (
-    <div className="relative h-[112px] w-[112px] shrink-0 sm:h-[124px] sm:w-[124px]" role="img" aria-label={`${pct}% of target`}>
-      <svg viewBox="0 0 100 100" className="h-full w-full">
-        <defs>
-          <clipPath id={`c${uid}`}><circle cx="50" cy="50" r="38" /></clipPath>
-          <linearGradient id={`f${uid}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#9b6ee0" />
-            <stop offset="1" stopColor="#3a1a6e" />
-          </linearGradient>
-          <linearGradient id={`k${uid}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#d9c8f7" stopOpacity="0.95" />
-            <stop offset="1" stopColor="#8450bd" stopOpacity="0.75" />
-          </linearGradient>
-          <linearGradient id={`r${uid}`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#c4a6f0" />
-            <stop offset="1" stopColor="#6d28d9" />
-          </linearGradient>
-          <radialGradient id={`s${uid}`} cx="0.32" cy="0.25" r="0.6">
-            <stop offset="0" stopColor="#ffffff" stopOpacity="0.65" />
-            <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        {/* progress ring */}
-        <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(132,80,189,0.14)" strokeWidth="3" />
-        <circle
-          cx="50" cy="50" r="46" fill="none" stroke={`url(#r${uid})`} strokeWidth="3" strokeLinecap="round"
-          strokeDasharray={`${C * Math.min(1, shown)} ${C}`} transform="rotate(-90 50 50)"
-          style={{ transition: 'stroke-dasharray 1.4s cubic-bezier(.22,.8,.2,1)' }}
-        />
-        {/* glass */}
-        <circle cx="50" cy="50" r="38" fill="rgba(132,80,189,0.08)" />
-        <g clipPath={`url(#c${uid})`}>
-          <g className="bucket-level" style={{ transform: `translateY(${y}px)` }}>
-            <g className="bucket-bob">
-              <path className="bucket-wave-back" d={wave} fill={`url(#k${uid})`} transform="translate(0,-2)" />
-              <path className="bucket-wave-front" d={wave} fill={`url(#f${uid})`} style={{ animationDirection: 'reverse' }} transform="translate(-12,1)" />
-            </g>
-          </g>
-          <circle cx="50" cy="50" r="38" fill={`url(#s${uid})`} />
-        </g>
-        <circle cx="50" cy="50" r="38" fill="none" stroke="rgba(132,80,189,0.35)" strokeWidth="1.2" />
-      </svg>
-      <span className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center tabular-nums ${onWater ? 'text-[#fff] [text-shadow:0_1px_6px_rgba(30,10,60,0.35)]' : 'text-violet-800 dark:text-violet-200'}`}>
-        <span className="font-display text-[22px] font-bold leading-none">{pct}%</span>
-      </span>
+    <div className="fund-glow-card relative isolate overflow-hidden rounded-2xl px-4 pb-4 pt-3.5 text-[#fff]" role="group" aria-label={`${f.name}: ${pct}% of target`}>
+      <div className="fund-liquid pointer-events-none absolute inset-x-0 bottom-0 -z-10" style={{ height: `${height}%` }}>
+        <div className="fund-liquid-base absolute inset-0" />
+        <div className="fund-blob fund-blob-a" />
+        <div className="fund-blob fund-blob-b" />
+        <svg className="fund-wave absolute -top-3 left-0 h-6 w-[200%]" viewBox="0 0 400 24" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0,12 Q25,4 50,12 T100,12 T150,12 T200,12 T250,12 T300,12 T350,12 T400,12 V24 H0 Z" fill="rgba(167,139,250,0.55)" />
+        </svg>
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-[13px] font-medium text-white/85">{f.name}</span>
+        {f.next_due && <span className="shrink-0 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-white/85 backdrop-blur-sm">Due {fmtDate(f.next_due)}</span>}
+      </div>
+      <div className="mt-2 flex items-end gap-3">
+        <span className="font-display text-[40px] font-light leading-none tracking-tight [text-shadow:0_2px_12px_rgba(20,8,40,0.45)]">{pct}%</span>
+        <span className="pb-1 text-[13px] leading-tight [text-shadow:0_1px_8px_rgba(20,8,40,0.5)]">
+          <b className="font-semibold">{money(f.balance)}</b> <span className="text-white/70">of {money(f.fixed_amount)}</span>
+        </span>
+      </div>
+      <div className="mt-2 text-xs font-medium text-white/80 [text-shadow:0_1px_8px_rgba(20,8,40,0.5)]">
+        {left > 0 ? `${money(left)} left` : 'Target reached'}
+        {f.reserve_due > 0 && <span className="text-white/65"> · +{money(f.reserve_due)} waiting from sales</span>}
+      </div>
     </div>
   );
 }
