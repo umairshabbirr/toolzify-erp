@@ -124,7 +124,10 @@ body {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
+/* Report title line, only on paper */
+.print-only { display: none; }
 @media print {
+  .print-only { display: block !important; }
   .no-print, .app-bg { display: none !important; }
   body { background: white !important; }
   .glass { background: white !important; box-shadow: none !important; backdrop-filter: none !important; }
