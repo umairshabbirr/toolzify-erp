@@ -69,7 +69,7 @@ interface Item {
   account_note: string;
   duration_value: string;
   duration_unit: string;
-  accounts: string[]; // per unit: 'auto' next free account, '' none, 'keep' (renewal: same as before), or an id
+  accounts: string[]; // [0] = the account for all screens of this item: an id, '' none, 'keep' (renewal: same as before)
   profiles: string[]; // per unit: profile / screen name on the account
   warranty_days: string; // '' = no warranty
 }
@@ -148,10 +148,11 @@ export function NewSale() {
             ...(productById(it.product_id)?.accounts_total > 0
               ? (() => {
                   const n = Math.max(1, Number(it.qty) || 1);
-                  const units = Array.from({ length: n }, (_, k) => unitAccount(it, k, !!renewId));
+                  const v = itemAccount(it, !!renewId);
+                  const spec = v === 'auto' || v === 'keep' ? v : v ? Number(v) : null;
                   return {
-                    accounts: units.map((v) => (v === 'auto' || v === 'keep' ? v : v ? Number(v) : null)),
-                    profile_names: units.map((v, k) => (v ? it.profiles[k] || undefined : undefined)),
+                    accounts: Array.from({ length: n }, () => spec),
+                    profile_names: Array.from({ length: n }, (_, k) => (spec !== null ? it.profiles[k]?.trim() || undefined : undefined)),
                   };
                 })()
               : { accounts: Array.from({ length: Math.max(1, Number(it.qty) || 1) }, () => null) }),
@@ -256,7 +257,6 @@ export function NewSale() {
                           productId={p.id}
                           customerId={customerId}
                           renewal={!!renewId}
-                          shared={!!p.shared_account}
                           item={it}
                           onChange={(accounts, profiles) => setItem(i, { accounts, profiles })}
                         />
@@ -537,78 +537,107 @@ function VoidModal({ target, onClose, onDone }: { target: { kind: 'sale' | 'paym
   );
 }
 
-/** Pick which stocked account (and slot) this customer gets. Only accounts with a free slot are offered. */
-/** The account choice for unit k of an item; unset units default to automatic (a renewal's first unit keeps its account). */
-function unitAccount(it: Item, k: number, renewal: boolean): string {
-  return it.accounts[k] ?? (k === 0 && renewal ? 'keep' : 'auto');
+/** The account for an item: one choice for all its screens ('keep' = a renewal stays on its account, '' = none). */
+function itemAccount(it: Item, renewal: boolean): string {
+  return it.accounts[0] ?? (renewal ? 'keep' : 'auto');
 }
 
 /**
- * One account per unit: Qty 3 of a slot-tracked product means 3 different accounts, each with its own slot.
- * Each unit can be left on automatic (next account with a free slot), pinned to an account, or have no account.
+ * Netflix-style assignment: tap the account (email + screens left), type the screen name(s), save.
+ * Qty 2 = two screens on the same account. Screen names already in use on that account are refused.
  */
-function AccountChooser({ productId, customerId, renewal, shared, item, onChange }: { productId: number; customerId: string; renewal: boolean; shared: boolean; item: Item; onChange: (accounts: string[], profiles: string[]) => void }) {
+function AccountChooser({ productId, customerId, renewal, item, onChange }: { productId: number; customerId: string; renewal: boolean; item: Item; onChange: (accounts: string[], profiles: string[]) => void }) {
   const list = useApi<any[]>(`/inventory/available?product_id=${productId}${customerId ? `&customer_id=${customerId}` : ''}`, [productId, customerId]);
   const accounts = list.data ?? [];
   const n = Math.min(100, Math.max(1, Number(item.qty) || 1));
-  const units = Array.from({ length: n }, (_, k) => unitAccount(item, k, renewal));
+  const choice = item.accounts[0];
   const profiles = Array.from({ length: n }, (_, k) => item.profiles[k] ?? '');
-  const set = (k: number, v: string, profile = profiles[k]) => {
-    const a = [...units];
+  // Start on the fullest account that still fits every screen, so a sale can be saved right away.
+  useEffect(() => {
+    if (choice !== undefined || !list.data) return;
+    const fits = accounts.filter((a) => a.free >= n).sort((x, y) => x.free - y.free || x.code.localeCompare(y.code));
+    onChange([renewal ? 'keep' : fits[0] ? String(fits[0].id) : ''], profiles);
+  }, [list.data, choice]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = accounts.find((a) => String(a.id) === choice);
+  const inUse: string[] = chosen ? chosen.assignments.map((x: any) => x.profile_name).filter(Boolean) : [];
+  const clash = (v: string) => !!v.trim() && (inUse.some((u) => u.toLowerCase() === v.trim().toLowerCase()) || profiles.filter((p) => p.trim().toLowerCase() === v.trim().toLowerCase()).length > 1);
+  const pick = (v: string) => onChange([v], profiles);
+  const setProfile = (k: number, v: string) => {
     const p = [...profiles];
-    a[k] = v;
-    p[k] = profile;
-    onChange(a, p);
+    p[k] = v;
+    onChange([choice ?? ''], p);
   };
-  // Capacity: automatic units need different accounts with a free slot, not already pinned to another unit.
-  const pinned = new Set(units.filter((v) => v && v !== 'auto' && v !== 'keep'));
-  const freeLeft = accounts.filter((a) => a.free > 0 && !pinned.has(String(a.id))).length;
-  const autos = units.filter((v) => v === 'auto' || (v === 'keep' && !renewal)).length;
-  const short = list.data ? autos - freeLeft : 0;
+  const tooFew = chosen && chosen.free < n;
+  const card = (active: boolean, disabled = false) =>
+    `flex w-full min-w-0 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition ${
+      active ? 'border-violet-400 bg-violet-500/10 ring-2 ring-violet-400/30' : 'border-slate-200/70 bg-white/55 hover:border-violet-200 hover:bg-white/80'
+    } ${disabled ? 'cursor-not-allowed opacity-45' : ''}`;
   return (
     <div className="rounded-2xl border border-indigo-200/60 bg-indigo-500/[0.04] p-3 md:col-span-6">
-      {n > 1 && <p className="mb-2 text-xs font-medium text-slate-600">Qty {n}: each unit goes on its own account.</p>}
-      <div className="space-y-2.5">
-        {units.map((v, k) => {
-          const chosen = accounts.find((a) => String(a.id) === v);
-          const showProfile = v !== '' && (v === 'auto' || v === 'keep' ? shared : chosen && chosen.slots > 1);
-          return (
-            <div key={k} className="grid items-end gap-3 md:grid-cols-6">
-              <Field label={n > 1 ? `Account for unit ${k + 1}` : 'Account'} className={showProfile ? 'md:col-span-4' : 'md:col-span-6'}>
-                <Select value={v} onChange={(e) => set(k, e.target.value)}>
-                  {renewal && k === 0 && <option value="keep">Same account as before</option>}
-                  <option value="auto">Automatic: next account with a free slot</option>
-                  <option value="">No account</option>
-                  {accounts
-                    .filter((a) => String(a.id) === v || !units.some((u, j) => j !== k && u === String(a.id)))
-                    .map((a) => (
-                      <option key={a.id} value={a.id} disabled={a.free <= 0}>
-                        {a.code} · {a.login} · {a.slots > 1 ? `${a.free} of ${a.slots} free` : a.free > 0 ? 'available' : 'in use'}{a.expiry_date ? ` · until ${fmtDate(a.expiry_date)}` : ''}
-                      </option>
-                    ))}
-                </Select>
-              </Field>
-              {showProfile && (
-                <Field label="Profile / screen" className="md:col-span-2">
-                  <Input value={profiles[k]} onChange={(e) => set(k, v, e.target.value)} placeholder="e.g. Profile 3" />
-                </Field>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {short > 0 ? (
-        <p className="mt-2.5 rounded-xl border border-rose-200/70 bg-rose-50/70 px-3 py-2 text-xs text-rose-800">
-          {autos} unit{autos === 1 ? '' : 's'} need{autos === 1 ? 's' : ''} {autos === 1 ? 'an account' : 'different accounts'} with a free slot, but only {freeLeft} {freeLeft === 1 ? 'is' : 'are'} left.{' '}
-          <Link to={`/inventory?product=${productId}&add=1`} className="font-semibold underline">Add an account</Link> or lower the quantity.
-        </p>
+      <div className="mb-2 text-[13px] font-semibold text-slate-700">Account</div>
+      {!list.data ? (
+        <div className="h-14 animate-pulse rounded-2xl bg-slate-200/50" />
       ) : (
-        list.data && (
-          <p className="mt-2 text-xs text-slate-500">
-            {accounts.filter((a) => a.free > 0).length} account{accounts.filter((a) => a.free > 0).length === 1 ? '' : 's'} with a free slot. Each slot is tracked on its own.
-          </p>
-        )
+        <div className="grid gap-2 sm:grid-cols-2">
+          {renewal && (
+            <button type="button" className={card(choice === 'keep')} onClick={() => pick('keep')}>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-slate-800">Same account as before</span>
+                <span className="block text-xs text-slate-500">Keeps their screen</span>
+              </span>
+            </button>
+          )}
+          {accounts.map((a) => {
+            const full = a.free <= 0;
+            return (
+              <button type="button" key={a.id} disabled={full} className={card(choice === String(a.id), full)} onClick={() => pick(String(a.id))}>
+                <span className="min-w-0 flex-1">
+                  <span className="block break-all text-sm font-semibold leading-snug text-slate-800">{a.login}</span>
+                  <span className="block truncate text-xs text-slate-500">{a.code}{a.expiry_date ? ` · until ${fmtDate(a.expiry_date)}` : ''}</span>
+                </span>
+                <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${full ? 'bg-slate-200/70 text-slate-500' : a.free >= n ? 'bg-emerald-500/12 text-emerald-700' : 'bg-amber-500/15 text-amber-700'}`}>
+                  {full ? 'Full' : `${a.free} of ${a.slots} free`}
+                </span>
+              </button>
+            );
+          })}
+          {accounts.length === 0 && (
+            <p className="text-xs text-slate-500 sm:col-span-2">
+              No account has a free screen. <Link to={`/inventory?product=${productId}&add=1`} className="font-semibold text-violet-700 underline">Add an account</Link>
+            </p>
+          )}
+        </div>
       )}
+
+      {choice && (
+        <div className="mt-3">
+          <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
+            <span className="font-semibold text-slate-700">{n > 1 ? `Screen names (${n})` : 'Screen name'}</span>
+            {inUse.length > 0 && <span className="text-xs text-slate-500">In use: {inUse.join(', ')}</span>}
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {profiles.map((v, k) => (
+              <Input
+                key={k}
+                value={v}
+                onChange={(e) => setProfile(k, e.target.value)}
+                placeholder={`e.g. S${k + 1}`}
+                aria-label={`Screen name ${k + 1}`}
+                className={clash(v) ? '!border-rose-400 !ring-rose-300/40' : ''}
+              />
+            ))}
+          </div>
+          {profiles.some(clash) && <p className="mt-1.5 text-xs font-medium text-rose-700">That screen name is already in use on this account.</p>}
+          {tooFew && (
+            <p className="mt-1.5 text-xs font-medium text-rose-700">
+              This account has {chosen.free} free screen{chosen.free === 1 ? '' : 's'}, but the quantity is {n}. Pick another account or lower the quantity.
+            </p>
+          )}
+        </div>
+      )}
+      <button type="button" className="mt-2.5 text-xs font-semibold text-slate-500 hover:text-slate-800" onClick={() => pick(choice === '' ? (renewal ? 'keep' : String(accounts.find((a) => a.free >= n)?.id ?? '')) : '')}>
+        {choice === '' ? 'Choose an account' : 'Sell without an account'}
+      </button>
     </div>
   );
 }

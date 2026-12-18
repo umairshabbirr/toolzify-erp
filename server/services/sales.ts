@@ -195,10 +195,6 @@ export async function createSale(ctx: Ctx, body: any) {
         spec = prev.account_id;
       }
       if (typeof spec !== 'number') continue;
-      if (used.has(spec)) {
-        const acc = await one<any>(ctx.db, 'SELECT code FROM inventory_accounts WHERE id = ?', spec);
-        throw bad(`${acc?.code ?? 'That account'} is already used for another unit of ${product.name} in this sale. Each unit needs its own account.`);
-      }
       await assignOne(k, spec, prev && unitRows[k].renewal && prev.account_id === spec ? { subscriptionId: renewFrom.id, slot: prev.slot_no } : null);
     }
     const autoUnits = specs.map((x, k) => (x === 'auto' ? k : -1)).filter((k) => k >= 0);

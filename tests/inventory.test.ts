@@ -53,7 +53,7 @@ test('shared account slots follow sales, renewals, voids and expiry', async () =
   assert.equal(row.recovered, 300000);
   assert.deepEqual(row.assignments.map((x: any) => x.customer_name), ['Ali', 'Sara']);
   assert.equal((await inv.availableFor(ctx, gpt.id)).length, 0);
-  await assert.rejects(sales.createSale(ctx, { customer_id: zain.id, date: '2027-01-05', items: [{ product_id: gpt.id, inventory_account_id: acc.id }] }), /no free slot/);
+  await assert.rejects(sales.createSale(ctx, { customer_id: zain.id, date: '2027-01-05', items: [{ product_id: gpt.id, inventory_account_id: acc.id }] }), /no free screen/);
 
   // Renewal keeps Ali on the same account and slot, without asking again.
   const ctx21 = at(db, '2027-01-21');
@@ -87,7 +87,7 @@ test('shared account slots follow sales, renewals, voids and expiry', async () =
   assert.equal((await inv.listAccounts(ctx21))[0].used, 1);
 });
 
-test('Qty N of a slot-tracked product puts each unit on a different account', async () => {
+test('Qty N: automatic picks different accounts; a chosen account can hold several screens', async () => {
   const db = freshDb() as any;
   const ctx = at(db, '2027-01-05');
   const nf = await catalog.createProduct(ctx, { name: 'Netflix', type: 'subscription', duration_value: 1, duration_unit: 'month', default_price: 100000, shared_account: true, seats_per_account: 4, account_cost: 300000 });
@@ -114,11 +114,17 @@ test('Qty N of a slot-tracked product puts each unit on a different account', as
   assert.equal(ids[0], a2.id);
   assert.notEqual(ids[1], a2.id);
 
-  // The same account twice in one sale is refused.
-  await assert.rejects(sales.createSale(ctx, { customer_id: sara.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, accounts: [a1.id, a1.id] }] }), /already used for another unit/);
+  // Several screens on one chosen account (Netflix: pick the account, type the screen names).
+  const s4 = await sales.createSale(ctx, { customer_id: sara.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, accounts: [a1.id, a1.id], profile_names: ['S2', 'S3'] }] });
+  assert.deepEqual(s4.accounts.map((x: any) => [x.account_id, x.profile_name]), [[a1.id, 'S2'], [a1.id, 'S3']]);
+  // A screen name already in use on that account is refused, and so is the same name twice in one sale.
+  await assert.rejects(sales.createSale(ctx, { customer_id: ali.id, date: '2027-01-05', items: [{ product_id: nf.id, accounts: [a1.id], profile_names: ['s2'] }] }), /Screen s2 on ACC-\d+ is already used by Sara/);
+  await assert.rejects(sales.createSale(ctx, { customer_id: ali.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, accounts: [a3.id, a3.id], profile_names: ['S9', 'S9'] }] }), /entered twice/);
+  // More screens than the account has free is refused.
+  await assert.rejects(sales.createSale(ctx, { customer_id: ali.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, accounts: [a1.id, a1.id] }] }), /no free screen/);
   // More units than accounts: refused before anything is saved.
   const before = (await all<any>(db, 'SELECT COUNT(*) AS n FROM sales'))[0].n;
-  await assert.rejects(sales.createSale(ctx, { customer_id: sara.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 4, accounts: ['auto', 'auto', 'auto', 'auto'] }] }), /4 units need 4 different accounts.*only 3 accounts have/);
+  await assert.rejects(sales.createSale(ctx, { customer_id: sara.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 4, accounts: ['auto', 'auto', 'auto', 'auto'] }] }), /needs 4 different accounts.*only 2 accounts have/);
   assert.equal((await all<any>(db, 'SELECT COUNT(*) AS n FROM sales'))[0].n, before);
   // "No account" units are allowed.
   const s3 = await sales.createSale(ctx, { customer_id: sara.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, accounts: [null, null] }] });

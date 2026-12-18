@@ -212,6 +212,9 @@ export async function customerAccounts(ctx: Ctx, customerId: number) {
  * Build the insert for putting a customer on an account. Reuses `preferSlot` (a renewal's old slot) when free,
  * otherwise the lowest free slot. `taken` tracks slots claimed earlier in the same request.
  */
+// Screen names reserved earlier in the same request, per account.
+const namesTaken = new WeakMap<object, Map<number, Set<string>>>();
+
 export async function buildAssignment(
   ctx: Ctx,
   o: { accountId: number; productId: number | null; customerId: number; subscriptionId: number | null; saleItemId: number | null; profileName?: unknown; replaces?: { subscriptionId: number; slot: number } | null },
@@ -223,6 +226,18 @@ export async function buildAssignment(
   if (acc.expiry_date && acc.expiry_date < ctx.today) throw bad(`${acc.code} has expired`);
   const live = await liveAssignments(ctx, [acc.id]);
   const used = new Set<number>([...live.map((a) => a.slot_no), ...(taken.get(acc.id) ?? [])]);
+  const profile_name = str(o.profileName, 'Screen name', { max: 60 });
+  if (profile_name) {
+    // A screen name can only be in use once on an account (a renewal may keep its own).
+    const key = profile_name.toLowerCase();
+    const clash = live.find((a) => (a.profile_name ?? '').toLowerCase() === key && a.subscription_id !== o.replaces?.subscriptionId);
+    if (clash) throw bad(`Screen ${profile_name} on ${acc.code} is already used by ${clash.customer_name}. Pick another screen name.`);
+    if (!namesTaken.has(taken)) namesTaken.set(taken, new Map());
+    const names = namesTaken.get(taken)!;
+    if (!names.has(acc.id)) names.set(acc.id, new Set());
+    if (names.get(acc.id)!.has(key)) throw bad(`Screen ${profile_name} is entered twice for ${acc.code}`);
+    names.get(acc.id)!.add(key);
+  }
   // A renewal's old subscription stops holding the slot in this same request, so its slot may be reused.
   let slot: number | null = null;
   const prefer = o.replaces?.slot;
@@ -231,11 +246,10 @@ export async function buildAssignment(
     if (!holder || holder.subscription_id === o.replaces!.subscriptionId) slot = prefer;
   }
   if (slot === null) for (let n = 1; n <= acc.slots; n++) if (!used.has(n)) { slot = n; break; }
-  if (slot === null) throw bad(`${acc.code} has no free slot`);
+  if (slot === null) throw bad(`${acc.code} (${acc.login}) has no free screen left`);
   if (!taken.has(acc.id)) taken.set(acc.id, new Set());
   taken.get(acc.id)!.add(slot);
   const id = await ctx.alloc('account_assignments');
-  const profile_name = str(o.profileName, 'Profile', { max: 60 });
   const row = { id, account_id: acc.id, account_code: acc.code, slot_no: slot, customer_id: o.customerId, subscription_id: o.subscriptionId, sale_item_id: o.saleItemId, profile_name };
   return {
     row,
@@ -268,7 +282,7 @@ export async function pickAccounts(ctx: Ctx, o: { productId: number; productName
   ok.sort((a, b) => mine(a) - mine(b) || free(a) - free(b) || a.code.localeCompare(b.code));
   if (ok.length < o.n) {
     const have = ok.length === 0 ? 'none has' : ok.length === 1 ? 'only 1 account has' : `only ${ok.length} accounts have`;
-    throw bad(`${o.productName}: ${o.n} unit${o.n === 1 ? '' : 's'} need ${o.n} different account${o.n === 1 ? '' : 's'} with a free slot, but ${have} one. Add accounts in Inventory or lower the quantity.`);
+    throw bad(`${o.productName}: needs ${o.n} different account${o.n === 1 ? '' : 's'} with a free screen, but ${have} one. Pick an account and type the screen names, add accounts in Inventory, or lower the quantity.`);
   }
   return ok.slice(0, o.n).map((a) => a.id as number);
 }
