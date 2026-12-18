@@ -106,7 +106,7 @@ test('Qty N of a slot-tracked product puts each unit on a different account', as
   const detail = await sales.getSale(ctx, s.id);
   assert.equal(detail.items.length, 3);
   assert.ok(detail.items.every((it: any) => it.qty === 1 && it.line_total === 100000 && it.account_code));
-  assert.ok(s.subscriptions.every((x: any) => x.expiry_date === '2027-02-05'), 'qty does not stretch the duration');
+  assert.ok(s.subscriptions.every((x: any) => x.expiry_date === '2027-02-04'), 'qty does not stretch the duration');
 
   // A chosen account plus an automatic one: the auto pick skips the chosen one.
   const s2 = await sales.createSale(ctx, { customer_id: sara.id, date: '2027-01-05', items: [{ product_id: nf.id, qty: 2, unit_price: 100000, accounts: [a2.id, 'auto'] }] });

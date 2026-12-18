@@ -110,17 +110,12 @@ export function karachiToday(now = new Date()): string {
   return new Date(now.getTime() + 5 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
+/** Fixed-length periods: a month is always 30 days and a year 365 days (user's rule, 2026-12-18). */
+export const DAYS_PER = { day: 1, month: 30, year: 365 } as const;
+
 export function addDuration(start: string, value: number, unit: 'day' | 'month' | 'year'): string {
   const d = new Date(start + 'T00:00:00Z');
-  if (unit === 'day') d.setUTCDate(d.getUTCDate() + value);
-  else {
-    const months = unit === 'month' ? value : value * 12;
-    const day = d.getUTCDate();
-    d.setUTCDate(1);
-    d.setUTCMonth(d.getUTCMonth() + months);
-    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-    d.setUTCDate(Math.min(day, last));
-  }
+  d.setUTCDate(d.getUTCDate() + value * DAYS_PER[unit]);
   return d.toISOString().slice(0, 10);
 }
 export function daysBetween(a: string, b: string): number {

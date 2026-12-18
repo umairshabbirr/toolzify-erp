@@ -52,17 +52,17 @@ test('test mode: practice entries before go-live, then a clean wipe that keeps r
   await assert.rejects(sales.createSale(live, { customer_id: ali.id, date: '2026-12-31', items: [{ product_id: p.id }] }), /history/);
 });
 
-test('expiry is worked out from start + duration on sales, running subscriptions and edits', async () => {
+test('a month is always 30 days; expiry is worked out from start + duration on sales, running subscriptions and edits', async () => {
   const db = freshDb() as any;
   const ctx = Object.assign(ctxFor(db, '2026-12-18'), { role: 'owner' });
   const p = await catalog.createProduct(ctx, { name: 'Netflix', type: 'subscription', duration_value: 1, duration_unit: 'month', default_price: 120000 });
   const ali = await catalog.createCustomer(ctx, { name: 'Ali' });
   const s = await sales.createSale(ctx, { customer_id: ali.id, date: '2026-12-18', items: [{ product_id: p.id, start_date: '2026-12-18', duration_value: 1, duration_unit: 'month' }] });
-  assert.equal(s.subscriptions[0].expiry_date, '2027-01-18');
+  assert.equal(s.subscriptions[0].expiry_date, '2027-01-17');
   const s3 = await sales.createSale(ctx, { customer_id: ali.id, date: '2026-12-18', items: [{ product_id: p.id, start_date: '2026-12-01', duration_value: 3, duration_unit: 'month' }] });
   assert.equal(s3.subscriptions[0].expiry_date, '2027-03-01');
   const open = await sales.createOpeningSubscription(ctx, { customer_id: ali.id, product_id: p.id, start_date: '2026-11-30', duration_value: 3, duration_unit: 'month' });
-  assert.equal(open.expiry_date, '2027-02-28', 'month end is clamped');
+  assert.equal(open.expiry_date, '2027-02-28', '3 months = 90 days');
   const edited = await sales.updateSubscription(ctx, open.id, { start_date: '2026-12-05', duration_value: 1, duration_unit: 'year' });
   assert.equal(edited.expiry_date, '2027-12-05');
 });

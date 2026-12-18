@@ -132,14 +132,7 @@ function ProductModal({ product, onClose, onDone }: { product: any; onClose: () 
             <Input inputMode="decimal" value={shared ? '' : f.default_cost} onChange={set('default_cost')} disabled={shared} placeholder={shared ? 'Uses account cost' : ''} />
           </Field>
         </div>
-        <Field
-          label="Warranty (days)"
-          hint={
-            f.warranty_days && Number(f.warranty_days) > 0
-              ? `Refunds for a dead account are worked out for the first ${f.warranty_days} days. You can change it on each sale.`
-              : 'Leave blank for no warranty. You can still set one on a sale.'
-          }
-        >
+        <Field label="Warranty (days)" help="If the account stops working within these days, the refund is worked out for you. Blank = no warranty. You can change it on each sale.">
           <Input type="number" min={0} inputMode="numeric" value={f.warranty_days} onChange={set('warranty_days')} placeholder={f.type === 'subscription' && f.duration_unit === 'day' ? `e.g. ${Math.max(1, Number(f.duration_value) - 5)}` : 'e.g. 25'} />
         </Field>
         <SharedAccount

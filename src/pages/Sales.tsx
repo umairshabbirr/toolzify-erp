@@ -677,9 +677,9 @@ function WarrantyField({ value, onChange, start, className = '' }: { value: stri
   const ok = value.trim() !== '' && Number.isInteger(n) && n > 0;
   return (
     <Field
-      label="Warranty (days)"
+      label="Warranty (days)" help="Days the account is covered for a refund. Blank = no warranty."
       className={className}
-      hint={ok && start ? <span className="font-medium text-violet-700">Covered until {fmtDate(addDuration(start, n, 'day'))}</span> : value.trim() === '' || n === 0 ? 'No warranty' : start ? undefined : 'Counted from the start date'}
+      hint={ok && start ? <span className="font-medium text-violet-700">Until {fmtDate(addDuration(start, n, 'day'))}</span> : undefined}
     >
       <Input type="number" min={0} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} placeholder="None" />
     </Field>

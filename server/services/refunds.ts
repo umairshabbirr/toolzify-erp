@@ -2,53 +2,12 @@
 // A refund is first a claim (pending) with a frozen calculation. You approve it (posting one journal entry)
 // or reject it. Approving never moves money you did not choose: what the customer still owed is cancelled
 // first (credit), and only the rest is paid back from the money account you pick.
-import { addDuration, all, audit, bad, date, daysBetween, int, notFound, one, oneOf, stmt, str, type Ctx, type Stmt } from '../db.ts';
+import { addDuration, all, audit, bad, date, int, notFound, one, oneOf, stmt, str, type Ctx, type Stmt } from '../db.ts';
 import { assertOperatingDate, buildEntry, buildReversal, getAccount, getSetting, nextNumber, systemAccount } from './ledger.ts';
 
-export type Basis = 'subscription' | 'warranty';
+import { warrantyQuote, type Basis } from '../../shared/warranty.ts';
+export { warrantyQuote, type Basis };
 export type Method = 'warranty' | 'full' | 'custom';
-
-/** Rounded to whole rupees (amounts are paisa). */
-const roundRupee = (paisa: number) => Math.round(paisa / 100) * 100;
-
-export interface QuoteInput {
-  price: number; // paisa paid for the item
-  start: string; // warranty starts with the subscription (or the sale date for one-time items)
-  expiry?: string | null; // subscription end; null for one-time items
-  warrantyDays: number;
-  issueDate: string; // the day it stopped working
-  basis: Basis;
-}
-
-/**
- * The warranty calculation.
- *  days used      = issue date − start
- *  warranty left  = warranty days − days used (never below 0)
- *  refund         = price ÷ (subscription days, or warranty days) × warranty left, to the nearest rupee, never more than the price
- * Example: Rs 1,000 for 30 days, 25-day warranty, stopped after 10 days → 15 left → 1,000 ÷ 30 × 15 = Rs 500.
- */
-export function warrantyQuote(q: QuoteInput) {
-  const period_days = q.expiry ? Math.max(0, daysBetween(q.start, q.expiry)) : null;
-  const days_used = Math.max(0, daysBetween(q.start, q.issueDate));
-  const warranty_days_left = Math.max(0, q.warrantyDays - days_used);
-  // Per-day value: the price spread over the subscription, unless there is no fixed period (one-time items).
-  const basis: Basis = q.basis === 'subscription' && period_days ? 'subscription' : 'warranty';
-  const divisor = basis === 'subscription' ? period_days! : q.warrantyDays;
-  const per_day = divisor > 0 ? q.price / divisor : 0;
-  const amount = divisor > 0 ? Math.min(q.price, roundRupee(per_day * warranty_days_left)) : 0;
-  return {
-    basis,
-    period_days,
-    warranty_days: q.warrantyDays,
-    warranty_ends: addDuration(q.start, q.warrantyDays, 'day'),
-    days_used,
-    warranty_days_left,
-    per_day: Math.round(per_day),
-    divisor,
-    eligible: warranty_days_left > 0,
-    amount,
-  };
-}
 
 /** Everything about one sale item that a refund needs, with what is still refundable. */
 async function itemContext(ctx: Ctx, saleItemId: number) {
@@ -84,10 +43,10 @@ export async function quote(ctx: Ctx, body: any) {
   const c = await itemContext(ctx, int(body.sale_item_id, 'Item'));
   const issueDate = date(body.issue_date ?? ctx.today, 'Date it stopped working');
   const start = c.sub?.start_date ?? c.sale.date;
+  const basis = await basisSetting(ctx);
   const calc = c.warranty_days
-    ? warrantyQuote({ price: c.price, start, expiry: c.sub?.expiry_date ?? null, warrantyDays: c.warranty_days, issueDate, basis: await basisSetting(ctx) })
+    ? warrantyQuote({ price: c.price, start, expiry: c.sub?.expiry_date ?? null, warrantyDays: c.warranty_days, issueDate, basis, cap: c.refundable })
     : null;
-  if (calc) calc.amount = Math.min(calc.amount, c.refundable);
   const paid = await one<{ p: number }>(ctx.db, 'SELECT COALESCE(SUM(pkr_amount),0) AS p FROM payments WHERE sale_id = ? AND voided_at IS NULL', c.sale.id);
   const credited = await one<{ c: number }>(ctx.db, "SELECT COALESCE(SUM(credit_amount),0) AS c FROM refunds WHERE sale_id = ? AND status = 'approved'", c.sale.id);
   return {
@@ -97,6 +56,9 @@ export async function quote(ctx: Ctx, body: any) {
     description: c.item.description,
     subscription: c.sub ? { id: c.sub.id, start_date: c.sub.start_date, expiry_date: c.sub.expiry_date, final_status: c.sub.final_status } : null,
     start_date: start,
+    expiry_date: c.sub?.expiry_date ?? null,
+    warranty_days: c.warranty_days,
+    basis,
     issue_date: issueDate,
     price: c.price,
     already_refunded: c.item_refunded,
