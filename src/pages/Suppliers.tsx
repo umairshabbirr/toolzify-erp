@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { IconArrowLeft, IconTruck, IconWhatsapp } from '../icons.tsx';
 import { api, fmtDate, money, toMinor, toRate, waLink } from '../api.ts';
-import { Alert, Button, Card, Field, Input, Modal, Page, Select, Stat, Table, Textarea, useAction, useApi } from '../ui.tsx';
+import { Alert, Button, Card, Field, HelpTip, Input, Modal, Page, Select, Stat, Table, Textarea, useAction, useApi } from '../ui.tsx';
 import { TxList, purchaseItem, supplierPaymentItem, type TxItem } from '../TxList.tsx';
 
 const todayPk = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
@@ -55,7 +55,7 @@ export function SuppliersList() {
   return (
     <Page
       title="Suppliers"
-      subtitle="Who you buy from, what it cost and what you still owe"
+      subtitle="What you bought and what you still owe"
       icon={<IconTruck />}
       accent="amber"
       actions={
@@ -249,7 +249,7 @@ function PurchaseModal({ open, supplierId, suppliers, onClose, onDone }: { open:
       open={open}
       onClose={onClose}
       title="New purchase"
-      description="Records the cost and what you owe. Money only leaves an account for the part you pay."
+      description="Records the cost. Money only leaves an account for the part you pay."
       icon={<IconTruck />}
       footer={
         <>
@@ -335,7 +335,7 @@ function PurchaseModal({ open, supplierId, suppliers, onClose, onDone }: { open:
                 {paid >= total ? 'Paid in full.' : paid <= 0 ? `Nothing paid now. You will owe ${money(total)}.` : `You will still owe ${money(total - paid)}.`}
               </p>
             )}
-            {usd && <p className="col-span-2 text-xs text-slate-500">USD payments settle the full PKR amount of this purchase.</p>}
+            {usd && <p className="col-span-2 text-xs text-slate-500">USD settles the full PKR amount.</p>}
           </>
         )}
       </div>
@@ -413,7 +413,7 @@ function OpeningPayableModal({ open, supplier, onClose, onDone }: { open: boolea
       open={open}
       onClose={onClose}
       title="Owed from before go-live"
-      description={`What you already owed ${supplier.name} on the go-live date. It isn't a cost of this year, so profit doesn't change.`}
+      description={<>What you owed {supplier.name} on go-live day.<HelpTip>Not a cost of this year, so profit doesn't change.</HelpTip></>}
       icon={<IconTruck />}
       size="sm"
       footer={
@@ -452,7 +452,7 @@ function VoidModal({ target, onClose, onDone }: { target: Target; onClose: () =>
       open={!!target}
       onClose={onClose}
       title={target?.kind === 'purchase' ? `Void purchase ${target.label}` : `Void payment ${target?.label ?? ''}`}
-      description="Nothing is deleted. A cancelling entry is recorded and both stay in the history."
+      description={<>Balances go back to how they were.<HelpTip>Nothing is deleted. A cancelling entry is added, and both stay in the history.</HelpTip></>}
       size="sm"
       footer={
         <>

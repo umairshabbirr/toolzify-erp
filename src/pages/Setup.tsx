@@ -1,7 +1,7 @@
 import { IconCheckCircle, IconChecklist, IconSetup } from '../icons.tsx';
 import { useState } from 'react';
 import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
-import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Table, Textarea, useAction, useApi } from '../ui.tsx';
+import { Alert, Badge, Button, Card, Field, HelpTip, Input, Modal, Page, Select, Table, Textarea, useAction, useApi } from '../ui.tsx';
 
 const KIND_LABEL: Record<string, string> = { money: 'Money accounts', expense: 'Expense categories', income: 'Income categories' };
 
@@ -185,12 +185,13 @@ function OpeningBalances({ accounts, onDone }: { accounts: any[]; onDone: () => 
     <Card title={`Opening balances on ${fmtDate(settings.data?.go_live_date)}`}>
       <Alert tone="good">{ok}</Alert>
       <Alert>{act.error || entries.error}</Alert>
-      <p className="mb-3 text-sm text-slate-600">
-        Enter what each account actually holds at the start of {fmtDate(settings.data?.go_live_date)}. Add your accounts below first. Customers who still owe you and running subscriptions are added from each customer's page.
+      <p className="mb-3 flex items-center text-sm text-slate-600">
+        What each account holds at the start of {fmtDate(settings.data?.go_live_date)}.
+        <HelpTip>Add your accounts below first. Money customers still owe you and running subscriptions are added from each customer's page.</HelpTip>
       </p>
       {posted.length > 0 && (
         <Alert tone="info">
-          {posted.length} opening balance entr{posted.length === 1 ? 'y is' : 'ies are'} already saved (see Money → Recent entries). To correct one, void it there and enter it again. Only fill accounts you haven't entered yet.
+          {posted.length} already saved. To fix one, void it in Money and enter it again.
         </Alert>
       )}
       {moneyAccs.length === 0 ? (
@@ -237,7 +238,7 @@ function Funds() {
         ))}
       </ul>
       <p className="mt-2 text-xs text-slate-500">
-        Total {(total / 100).toFixed(0)}%. Edit funds and split money into them on the <a className="text-violet-700 underline" href="/funds">Funds</a> page.
+        Total {(total / 100).toFixed(0)}% · Manage on the <a className="text-violet-700 underline" href="/funds">Funds</a> page
       </p>
     </Card>
   );
@@ -258,19 +259,19 @@ function Settings() {
         <Field label="Business name">
           <Input value={v.business_name ?? ''} onChange={set('business_name')} />
         </Field>
-        <Field label="WhatsApp number on receipts" hint="Digits with country code, e.g. 923994156445">
+        <Field label="WhatsApp number on receipts" hint="With country code, e.g. 923994156445">
           <Input value={v.whatsapp_number ?? ''} onChange={set('whatsapp_number')} />
         </Field>
         <Field label="Receipt footer (optional)">
           <Textarea value={v.receipt_footer ?? ''} onChange={set('receipt_footer')} />
         </Field>
-        <Field label="Reminder days before expiry" hint="Comma separated, e.g. 7,3,1">
+        <Field label="Reminder days before expiry" hint="e.g. 7,3,1">
           <Input value={v.reminder_days ?? ''} onChange={set('reminder_days')} />
         </Field>
-        <Field label="Reminder message" hint="You can use {name} {product} {expiry} {price} {days}">
+        <Field label="Reminder message" help="You can use {name} {product} {expiry} {price} {days}. They are filled in for each customer.">
           <Textarea rows={4} value={v.reminder_template ?? ''} onChange={set('reminder_template')} />
         </Field>
-        <Field label="Message after expiry" hint="Sent once, within a week after a subscription expires">
+        <Field label="Message after expiry" help="Sent once, within a week after a subscription expires.">
           <Textarea rows={3} value={v.reminder_template_expired ?? ''} onChange={set('reminder_template_expired')} />
         </Field>
         <Field
@@ -392,7 +393,8 @@ function MonthLock() {
     <Card title="Close a month">
       <Alert>{act.error || s.error}</Alert>
       <p className="mb-3 text-sm text-slate-600">
-        {locked ? <>Closed up to <b>{fmtDate(locked)}</b>. Nothing can be recorded on or before that date.</> : 'No month is closed yet.'} Close a month after you've checked its numbers.
+        {locked ? <>Closed up to <b>{fmtDate(locked)}</b>. Nothing can be recorded on or before that date.</> : 'No month is closed yet.'}
+        <HelpTip>Close a month once you've checked its numbers, so nothing in it can change by mistake.</HelpTip>
       </p>
       <div className="flex flex-wrap gap-2">
         {canClose && (
@@ -451,7 +453,7 @@ function GoLiveChecklist({ reloadKey }: { reloadKey: unknown }) {
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-xs text-slate-500">Before you start on go-live day: delete test data (below), then enter opening balances dated {fmtDate(d.go_live_date)}. The ○ items are optional; fill them if they apply.</p>
+      <p className="mt-3 flex items-center text-xs text-slate-500">○ items are optional<HelpTip>On go-live day: delete test data (below), then enter opening balances dated {fmtDate(d.go_live_date)}.</HelpTip></p>
     </Card>
   );
 }
@@ -475,12 +477,12 @@ function TestMode() {
           </div>
           <p className="mt-1 text-sm text-slate-600">
             {d.on
-              ? <>You can enter practice sales, payments and expenses dated before {fmtDate(d.go_live_date)}. They are test data. Turns off by itself on go-live.</>
+              ? <>Practice entries dated before {fmtDate(d.go_live_date)} are allowed. Turns off by itself on go-live.</>
               : <>Dates before {fmtDate(d.go_live_date)} are blocked.</>}
           </p>
           {total > 0 && (
             <p className="mt-2 text-xs text-slate-500">
-              Test data now: {d.counts.sales} sales · {d.counts.payments} payments · {d.counts.entries} other entries · {d.counts.fund_moves} fund moves · {d.counts.purchases ?? 0} purchases
+              Test data: {d.counts.sales} sales · {d.counts.payments} payments · {d.counts.entries} other entries · {d.counts.fund_moves} fund moves · {d.counts.purchases ?? 0} purchases
             </p>
           )}
         </div>
@@ -496,7 +498,7 @@ function TestMode() {
           open
           size="sm"
           title="Delete all test data?"
-          description={`Removes every sale, payment, purchase, expense, transfer and fund move dated before ${fmtDate(d.go_live_date)}. Customers, products, accounts, inventory and opening balances stay, except voided opening balances, which go with the entries that cancel them. This can't be undone.`}
+          description={<>Removes every entry dated before {fmtDate(d.go_live_date)}. Customers, products, accounts and inventory stay. <b>This can't be undone.</b><HelpTip>Sales, payments, purchases, expenses, transfers and fund moves go. Opening balances stay, except voided ones, which go with the entries that cancel them.</HelpTip></>}
           onClose={() => setConfirming(false)}
           footer={
             <>

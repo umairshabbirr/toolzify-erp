@@ -12,7 +12,7 @@ function Money({ v, currency }: { v: number; currency?: string }) {
 
 const TYPE_LABEL: Record<string, string> = {
   opening: 'Opening', sale: 'Sale', payment: 'Payment', transfer: 'Transfer', exchange: 'Exchange', expense: 'Expense', income: 'Income',
-  owner_withdrawal: 'Withdrawal', owner_capital: 'Capital', reversal: 'Void', refund: 'Refund',
+  owner_withdrawal: 'Withdrawal', owner_capital: 'Investment', reversal: 'Void', refund: 'Refund',
 };
 
 export default function Dashboard() {

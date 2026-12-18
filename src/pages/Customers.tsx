@@ -211,7 +211,7 @@ export function NewCustomerModal({ open, onClose, onCreated }: { open: boolean; 
         <Field label="Name" className="col-span-2"><Input value={f.name ?? ''} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus /></Field>
         <Field label="Phone / WhatsApp"><Input inputMode="tel" value={f.phone ?? ''} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="03xx xxxxxxx" /></Field>
         <Field label="Email"><Input type="email" value={f.email ?? ''} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-        <Field label="Existing ID (optional)" hint="Only for 2026 customers keeping their number, e.g. SH25. Blank = next new number." className="col-span-2">
+        <Field label="Existing ID (optional)" hint="Blank = next new number" help="Only for 2026 customers keeping their old number, e.g. SH25." className="col-span-2">
           <Input value={f.code ?? ''} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="SH…" />
         </Field>
         <Field label="Notes" className="col-span-2"><Textarea value={f.notes ?? ''} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
@@ -342,7 +342,7 @@ function OpeningReceivableModal({ open, onClose, onDone, customerId }: { open: b
   const a = useAction();
   return (
     <Modal open={open} onClose={onClose} title="Money owed from before go-live">
-      <p className="mb-3 text-xs text-slate-600">Use this only for amounts the customer already owed on go-live day. It is not counted as a new sale.</p>
+      <p className="mb-3 text-xs text-slate-600">Only for what they already owed on go-live day. Not counted as a sale.</p>
       <Alert>{a.error}</Alert>
       <div className="grid gap-3">
         <Field label="Amount owed (Rs)"><Input inputMode="decimal" value={f.amount ?? ''} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
@@ -440,7 +440,7 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
       size="lg"
       icon={<IconUpload />}
       title="Import customers"
-      description="Adds the customer list only: ID, name, phone and notes. No sales or money. Nothing is saved until you confirm."
+      description="Adds names and phone numbers only. Nothing is saved until you confirm."
       onClose={onClose}
       footer={footer}
     >
@@ -578,7 +578,7 @@ function CustomerAccounts({ accounts }: { accounts: any[] }) {
             <div className="mb-2.5 flex flex-wrap items-center gap-2 text-sm">
               <Link to={`/inventory?product=${a.product_id ?? ''}`} className="rounded-lg bg-indigo-500/10 px-2 py-0.5 font-mono text-xs font-bold text-indigo-700">{a.account_code}</Link>
               <span className="font-semibold text-slate-900">{a.product_name}</span>
-              {a.slots > 1 && <span className="text-xs text-slate-500">Slot {a.slot_no}{a.profile_name ? ` · ${a.profile_name}` : ''}</span>}
+              {a.slots > 1 && <span className="text-xs text-slate-500">Screen {a.slot_no}{a.profile_name ? ` · ${a.profile_name}` : ''}</span>}
               {a.expiry_date && <span className="ml-auto text-xs text-slate-500">until {fmtDate(a.expiry_date)}</span>}
             </div>
             <Credentials accountId={a.account_id} login={a.login} hasPassword={a.has_password} compact />

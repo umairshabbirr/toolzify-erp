@@ -2,7 +2,7 @@ import { IconFunds } from '../icons.tsx';
 import { useEffect, useId, useState } from 'react';
 import { fundMode, splitPlan } from '../../shared/funds.ts';
 import { api, fmtDate, money, toMinor } from '../api.ts';
-import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Stat, Table, useAction, useApi } from '../ui.tsx';
+import { Alert, Badge, Button, Card, Field, HelpTip, Input, Modal, Page, Select, Stat, Table, useAction, useApi } from '../ui.tsx';
 
 export default function Funds() {
   const sum = useApi<any>('/funds/summary');
@@ -29,13 +29,10 @@ export default function Funds() {
       }
     >
       <Alert>{sum.error || allocs.error}</Alert>
-      <p className="mb-4 text-sm text-slate-600">
-        Funds are labels on your personal money. Putting money into a fund is not spending. It only spends when you record a personal expense and pick the fund.
-      </p>
       <div className="stagger mb-5 grid gap-3 sm:grid-cols-3">
         <Stat label="Personal money" value={money(s?.personal_money)} />
-        <Stat label="In funds" value={money(s?.in_funds)} />
-        <Stat label="Not in a fund yet" value={money(s?.unallocated)} tone={s && s.unallocated < 0 ? 'bad' : s?.unallocated > 0 ? 'warn' : 'default'} hint={s && s.unallocated < 0 ? 'Funds hold more than your wallets. Check for spending recorded without a fund.' : undefined} />
+        <Stat label="In funds" value={money(s?.in_funds)} help="Putting money in a fund is not spending. It is only spent when you record a personal expense from that fund." />
+        <Stat label="Not in a fund yet" value={money(s?.unallocated)} tone={s && s.unallocated < 0 ? 'bad' : s?.unallocated > 0 ? 'warn' : 'default'} hint={s && s.unallocated < 0 ? 'More in funds than in your wallets. Check for expenses without a fund.' : undefined} />
       </div>
       {active.some((f: any) => f.fixed_amount) && (
         <div className="stagger mb-3 grid gap-3 md:grid-cols-2">
@@ -141,9 +138,9 @@ function SplitModal({ funds, unallocated, onClose, onDone }: { funds: any[]; una
           ))}
         </Table>
         {!custom && funds.some((f) => f.fixed_amount) && (
-          <p className="text-xs text-slate-500">
-            Order: money set aside from sales, then fixed funds up to their amount, then target funds take their share until full, then the rest by percentage.
-            {left > 0 ? ` ${money(left)} stays outside the funds.` : ''}
+          <p className="flex items-center text-xs text-slate-500">
+            <span>Fill order{left > 0 ? ` · ${money(left)} stays outside the funds` : ''}</span>
+            <HelpTip>1. Money set aside per sale<br />2. Fixed funds up to their amount<br />3. Target funds take their share until full<br />4. The rest by percentage</HelpTip>
           </p>
         )}
         <button className="text-left text-xs text-violet-700 hover:underline" onClick={() => setCustom(custom ? null : Object.fromEntries(auto.map((a) => [a.f.id, String(a.amount / 100)])))}>
@@ -242,7 +239,6 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
     <Modal
       open
       title="Edit funds"
-      description="Percent: a share of every split. Fixed: filled up to an amount first (Committee Rs 6,000). Target: a share of every split until it reaches the amount (Semester Fee 60% until Rs 26,000)."
       onClose={onClose}
       footer={
         <>
@@ -280,7 +276,7 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
         {rows.map((r, i) => (
           <div key={r.id ?? `new${i}`} className={`space-y-2 rounded-2xl border border-slate-200/60 p-2.5 ${r.archived ? 'opacity-50' : ''}`}>
             <div className="flex items-center gap-2">
-              <button type="button" onClick={() => up(i)} disabled={i === 0} title="Move up (fixed funds higher up are filled first)" className="h-9 w-8 shrink-0 rounded-lg text-slate-400 transition hover:bg-slate-500/10 hover:text-violet-700 disabled:opacity-30">↑</button>
+              <button type="button" onClick={() => up(i)} disabled={i === 0} title="Move up (funds higher up are filled first)" className="h-9 w-8 shrink-0 rounded-lg text-slate-400 transition hover:bg-slate-500/10 hover:text-violet-700 disabled:opacity-30">↑</button>
               <Input value={r.name} onChange={(e) => upd(i, 'name', e.target.value)} placeholder="Fund name" className="min-w-0 flex-1" />
               <label className="flex shrink-0 items-center gap-1 text-xs text-slate-600">
                 <input type="checkbox" checked={r.archived} onChange={(e) => upd(i, 'archived', e.target.checked)} /> archive
@@ -294,6 +290,11 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
                   </button>
                 ))}
               </div>
+              <HelpTip>
+                <b>Percent</b>: a share of every split.<br />
+                <b>Fixed</b>: filled up to an amount first (e.g. Committee Rs 6,000).<br />
+                <b>Target</b>: a share of every split until it reaches the amount, then 0%.
+              </HelpTip>
               <div className="relative w-32">
                 <Input
                   inputMode="decimal"
@@ -314,11 +315,11 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
               {r.kind !== 'pct' && (
                 <>
                   <label className="flex items-center gap-2 text-xs text-slate-600">
-                    Due on day
+                    Due on day<HelpTip>Shows a Dashboard reminder in the week before this day if the fund isn't full.</HelpTip>
                     <Input inputMode="numeric" value={r.due} onChange={(e) => upd(i, 'due', e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="—" className="!h-9 !w-14 text-center" />
                   </label>
                   <label className="flex items-center gap-2 text-xs text-slate-600">
-                    Set aside per sale Rs
+                    Per sale Rs<HelpTip>Builds up with every sale and goes into this fund first at your next split.</HelpTip>
                     <Input inputMode="decimal" value={r.perSale} onChange={(e) => upd(i, 'perSale', e.target.value)} placeholder="—" className="!h-9 !w-20 text-center" />
                   </label>
                 </>
@@ -326,7 +327,6 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
             </div>
           </div>
         ))}
-        <p className="text-xs text-slate-500">Fixed: filled up to the amount first. Target: gets a share of every split until it reaches the amount, then 0%. Use ↑ to set which comes first. "Set aside per sale" builds up with every sale and goes in at your next split. "Due on day" adds a Dashboard reminder.</p>
         <button className="text-left text-xs text-violet-700 hover:underline" onClick={() => setRows([...rows, { id: undefined as any, name: '', kind: 'pct', pct: '0', fixed: '', due: '', share: '60', perSale: '', archived: false }])}>+ Add a fund</button>
         <p className={`text-sm ${total === 100 || !pctRows.length ? 'text-emerald-700' : 'text-rose-700'}`}>
           Percentage funds: {total}% {total === 100 ? '✓' : '(must add up to 100%)'}
@@ -402,7 +402,7 @@ function UndoModal({ batch, onClose, onDone }: { batch: any; onClose: () => void
   return (
     <Modal open title="Undo this split?" onClose={onClose}>
       <Alert>{act.error}</Alert>
-      <p className="mb-3 text-sm text-slate-600">The money goes back to "not in a fund yet". The record stays in the history, marked voided.</p>
+      <p className="mb-3 text-sm text-slate-600">The money goes back to "Not in a fund yet".</p>
       <Field label="Reason">
         <Input value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>

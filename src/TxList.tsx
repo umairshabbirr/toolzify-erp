@@ -149,7 +149,7 @@ export const ENTRY_LABEL: Record<string, string> = {
   expense: 'Expense',
   income: 'Income',
   owner_withdrawal: 'Owner withdrawal',
-  owner_capital: 'Owner capital',
+  owner_capital: 'Owner investment',
   reversal: 'Void',
   purchase: 'Purchase',
   supplier_payment: 'Supplier payment',

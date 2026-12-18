@@ -281,7 +281,7 @@ export function RefundModal({ open, onClose, sale, itemId, onDone }: { open: boo
             <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Account logged out" />
           </Field>
           {subOpen && (
-            <Toggle on={endSub} onChange={setEndSub} label="End subscription" help="Marks it refunded, frees its account slot and removes it from renewals." />
+            <Toggle on={endSub} onChange={setEndSub} label="End subscription" help="Marks it refunded, frees its screen and removes it from renewals." />
           )}
         </div>
 
@@ -419,7 +419,7 @@ export function ApproveRefundModal({ refund, onClose, onDone }: { refund: any | 
           {cash > 0 && <Field label="Reference"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Txn ID" /></Field>}
         </div>
         {refund.subscription_id && q?.subscription && !q.subscription.final_status && (
-          <Toggle on={endSub} onChange={setEndSub} label="End subscription" help="Marks it refunded and frees its account slot." />
+          <Toggle on={endSub} onChange={setEndSub} label="End subscription" help="Marks it refunded and frees its screen." />
         )}
       </div>
     </Modal>
@@ -448,7 +448,7 @@ function ReasonModal({ title, action, danger, onSubmit, onClose }: { title: stri
       size="sm"
       onClose={onClose}
       title={title}
-      description="Nothing is deleted. It stays in the refund history with your reason."
+      description="It stays in the refund history with your reason."
       footer={
         <>
           <Button kind="secondary" onClick={onClose}>Back</Button>

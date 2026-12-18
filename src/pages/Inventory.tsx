@@ -240,7 +240,7 @@ function AccountCard({ a, onEdit, onRelease }: { a: any; today: string; onEdit: 
 
       <div>
         <div className="mb-1.5 flex items-center justify-between text-xs">
-          <span className="font-semibold text-slate-600">{a.slots === 1 ? 'Customer' : 'Slots'}</span>
+          <span className="font-semibold text-slate-600">{a.slots === 1 ? 'Customer' : 'Screens'}</span>
           {a.slots > 1 && <span className="text-slate-500">{a.free} of {a.slots} free</span>}
         </div>
         <ul className="grid gap-1">
@@ -277,7 +277,7 @@ function ReleaseModal({ slot, onClose, onDone }: { slot: any; onClose: () => voi
     <Modal
       open
       size="sm"
-      title={`Free this slot on ${slot.account_code}?`}
+      title={`Free this screen on ${slot.account_code}?`}
       description={`${slot.customer_name} will no longer be listed on this account. Their subscription is not changed.`}
       onClose={onClose}
       footer={
@@ -384,7 +384,7 @@ function AccountModal({ account, products, onClose, onDone }: { account: any; pr
           <Field label="Purchase date"><Input type="date" value={f.purchase_date} onChange={set('purchase_date')} /></Field>
           <Field label="Purchase cost (Rs)"><Input inputMode="decimal" value={f.purchase_cost} onChange={set('purchase_cost')} /></Field>
           <Field label="Expiry date"><Input type="date" value={f.expiry_date} onChange={set('expiry_date')} /></Field>
-          {shared && <Field label="Slots"><Input type="number" min={1} max={100} value={f.slots} onChange={set('slots')} /></Field>}
+          {shared && <Field label="Screens" help="How many customers can share this account."><Input type="number" min={1} max={100} value={f.slots} onChange={set('slots')} /></Field>}
         </div>
         <Field label="Notes"><Textarea value={f.notes} onChange={set('notes')} /></Field>
       </div>

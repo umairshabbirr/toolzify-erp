@@ -3,7 +3,7 @@ import { CustomerPicker } from '../CustomerPicker.tsx';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, fillTemplate, fmtDate, money, toMinor, waLink } from '../api.ts';
-import { Alert, Badge, Button, Card, DurationField, Field, Input, Modal, Page, statusTone, useAction, useApi } from '../ui.tsx';
+import { Alert, Badge, Button, Card, DurationField, Field, HelpTip, Input, Modal, Page, statusTone, useAction, useApi } from '../ui.tsx';
 
 const COLUMNS: [string, string][] = [
   ['overdue', 'Overdue'],
@@ -35,11 +35,8 @@ export default function Renewals() {
     });
 
   return (
-    <Page title="Renewals" icon={<IconRenewals />} accent="fuchsia" actions={<Button kind="secondary" onClick={() => setOpening(true)}>Add running subscription</Button>}>
+    <Page title="Renewals" subtitle="Nothing renews by itself. Use Renew or Cancel." icon={<IconRenewals />} accent="fuchsia" actions={<Button kind="secondary" onClick={() => setOpening(true)}>Add running subscription</Button>}>
       <Alert>{board.error}</Alert>
-      <p className="mb-4 text-sm text-slate-600">
-        Subscriptions are never marked renewed by themselves. Press <b>Renew</b> to record the renewal sale, or <b>Cancel</b> if the customer is not renewing.
-      </p>
       <RemindersDue rows={due.data} message={message} onDone={() => { due.reload(); last.reload(); }} />
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {COLUMNS.map(([key, label]) => (
@@ -148,7 +145,7 @@ function RemindersDue({ rows, message, onDone }: { rows: any[] | null; message: 
       }
     >
       {rows.length === 0 ? (
-        <p className="py-3 text-center text-sm text-slate-500">All caught up. Reminders go out 7, 3 and 1 days before expiry, on the day, and once after it expires.</p>
+        <p className="py-3 text-center text-sm text-slate-500">All caught up.</p>
       ) : (
         <ul className="space-y-2">
           {rows.map((s) => {
@@ -272,7 +269,7 @@ export function OpeningSubscriptionModal({ open, onClose, onDone, customerId }: 
   const product = (products.data ?? []).find((p) => String(p.id) === String(f.product_id));
   return (
     <Modal open={open} onClose={onClose} title="Add a subscription that is already running">
-      <p className="mb-3 text-xs text-slate-600">For subscriptions sold before go-live (or outside the system). No money is recorded: this only puts the expiry date on the renewal board.</p>
+      <p className="mb-3 flex items-center text-xs text-slate-600">For subscriptions sold before go-live. No money is recorded.<HelpTip>Only puts the expiry date on the renewal board, so you get reminders.</HelpTip></p>
       <Alert>{a.error}</Alert>
       <div className="grid grid-cols-2 gap-3">
         {!customerId && (

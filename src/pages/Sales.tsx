@@ -3,7 +3,7 @@ import { TxList, paymentItem } from '../TxList.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { addDuration, api, fmtDate, money, toMinor, toRate } from '../api.ts';
-import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, statusTone, Table, Textarea, useAction, useApi, DurationField } from '../ui.tsx';
+import { Alert, Badge, Button, Card, DurationField, Field, HelpTip, Input, Modal, Page, Select, statusTone, Table, Textarea, useAction, useApi } from '../ui.tsx';
 import { NewCustomerModal } from './Customers.tsx';
 import { CustomerPicker } from '../CustomerPicker.tsx';
 import { RefundModal, RefundsTable, WarrantyChip } from './Refunds.tsx';
@@ -188,7 +188,7 @@ export function NewSale() {
   return (
     <Page title={renewId ? 'Renew subscription' : 'New sale'} icon={<IconSales />} accent="indigo">
       <Alert>{a.error}</Alert>
-      {renewId && <Alert tone="info">This sale renews an existing subscription. The new period starts the day after the old expiry (or today, if it already lapsed).</Alert>}
+      {renewId && <Alert tone="info">Renewal: the new period starts after the old expiry.<HelpTip>Or today, if it already lapsed.</HelpTip></Alert>}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card title="Customer">
@@ -391,7 +391,7 @@ export function SaleDetail() {
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           {it.account_code && (
                             <Link to={`/inventory?product=${it.product_id}`} className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-700">
-                              {it.account_code}{it.slot_no ? ` · slot ${it.slot_no}` : ''}{it.profile_name ? ` · ${it.profile_name}` : ''}
+                              {it.account_code}{it.slot_no ? ` · screen ${it.slot_no}` : ''}{it.profile_name ? ` · ${it.profile_name}` : ''}
                             </Link>
                           )}
                           {sub?.account_note && <span className="text-xs text-slate-500">{sub.account_note}</span>}
@@ -441,7 +441,7 @@ export function SaleDetail() {
                 <div className="flex justify-between"><dt>Refunded</dt><dd className="text-sky-700">−{money(s.refunded)}</dd></div>
               )}
               {s.refunded > 0 && s.credited > 0 && (
-                <div className="flex justify-between text-xs text-slate-500"><dt>of which taken off the balance</dt><dd>{money(s.credited)}</dd></div>
+                <div className="flex justify-between text-xs text-slate-500"><dt>Taken off their balance</dt><dd>{money(s.credited)}</dd></div>
               )}
               <div className="flex justify-between font-semibold"><dt>Still owed</dt><dd className={s.outstanding > 0 ? 'text-rose-700' : ''}>{money(s.outstanding)}</dd></div>
               {s.notes && <div className="border-t border-slate-100 pt-2 text-slate-600">{s.notes}</div>}
@@ -511,8 +511,8 @@ function VoidModal({ target, onClose, onDone }: { target: { kind: 'sale' | 'paym
   return (
     <Modal open={!!target} onClose={onClose} title={target?.kind === 'sale' ? 'Void this sale' : 'Void this payment'}>
       <p className="mb-3 text-sm text-slate-600">
-        Nothing is deleted. A reversing entry is recorded and both stay in the history.
-        {target?.kind === 'payment' && ' Use this when the payment was entered by mistake. To give money back, use Refund instead.'}
+        {target?.kind === 'payment' ? 'Only for a payment entered by mistake. To give money back, use Refund.' : 'Cancels this sale.'}
+        <HelpTip>Nothing is deleted. A cancelling entry is added, and both stay in the history.</HelpTip>
       </p>
       <Alert>{a.error}</Alert>
       <Field label="Reason"><Input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></Field>
@@ -656,16 +656,16 @@ function PaySummary({ total, amount, usd }: { total: number; amount: string; usd
   if (total <= 0) return null;
   const blank = amount.trim() === '';
   if (usd) {
-    if (blank) return <p className="text-xs text-slate-500">Enter the USD amount, or 0 if nothing was paid yet. Anything not covered stays as an outstanding balance.</p>;
-    if (toMinorSafe(amount) === 0) return <SummaryLine tone="amber" text={`Unpaid. ${money(total)} goes to the customer's outstanding balance.`} />;
-    return <p className="text-xs text-slate-500">Converted to PKR at the rate above. Anything not covered stays as an outstanding balance.</p>;
+    if (blank) return <p className="text-xs text-slate-500">Enter the USD received, or 0 if unpaid. The rest stays owed.</p>;
+    if (toMinorSafe(amount) === 0) return <SummaryLine tone="amber" text={`Unpaid. ${money(total)} stays owed.`} />;
+    return <p className="text-xs text-slate-500">Converted at the rate above. The rest stays owed.</p>;
   }
   const paid = blank ? total : toMinorSafe(amount);
   if (isNaN(paid) || paid < 0) return <SummaryLine tone="rose" text="Enter a valid amount." />;
   if (paid > total) return <SummaryLine tone="rose" text={`That's more than the total of ${money(total)}.`} />;
-  if (paid === total) return <SummaryLine tone="emerald" text={blank ? `Full payment of ${money(total)}. Enter 0 if the customer hasn't paid yet.` : 'Fully paid.'} />;
-  if (paid === 0) return <SummaryLine tone="amber" text={`Unpaid. ${money(total)} goes to the customer's outstanding balance.`} />;
-  return <SummaryLine tone="amber" text={`Partly paid. ${money(total - paid)} goes to the customer's outstanding balance.`} />;
+  if (paid === total) return <SummaryLine tone="emerald" text={blank ? `Paid in full: ${money(total)}. Enter 0 if unpaid.` : 'Fully paid.'} />;
+  if (paid === 0) return <SummaryLine tone="amber" text={`Unpaid. ${money(total)} stays owed.`} />;
+  return <SummaryLine tone="amber" text={`Part paid. ${money(total - paid)} stays owed.`} />;
 }
 
 function SummaryLine({ tone, text }: { tone: 'emerald' | 'amber' | 'rose'; text: string }) {

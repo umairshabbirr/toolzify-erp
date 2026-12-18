@@ -93,13 +93,13 @@ const accents = {
 };
 export type Accent = keyof typeof accents;
 
-export function Stat({ label, value, hint, tone = 'default', icon, accent }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'good' | 'warn' | 'bad'; icon?: ReactNode; accent?: Accent }) {
+export function Stat({ label, value, hint, tone = 'default', icon, accent, help }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'good' | 'warn' | 'bad'; icon?: ReactNode; accent?: Accent; help?: ReactNode }) {
   const t = statTones[tone];
   const chip = accent ? accents[accent] : `${t.chip} shadow-violet-500/20`;
   return (
     <div className="glass group relative overflow-hidden rounded-3xl p-5 transition duration-300 hover:-translate-y-0.5">
       <div className="flex items-start justify-between gap-3">
-        <div className="text-[13px] font-semibold text-slate-500">{label}</div>
+        <div className="text-[13px] font-semibold text-slate-500">{label}{help && <HelpTip>{help}</HelpTip>}</div>
         {icon && <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${chip} text-[22px] text-[#fff] shadow-lg transition duration-300 group-hover:rotate-[-6deg] group-hover:scale-110`}>{icon}</div>}
       </div>
       <div className={`font-display mt-1 text-[26px] font-semibold tracking-tight ${t.text}`}>{value}</div>

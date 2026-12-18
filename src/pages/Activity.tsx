@@ -8,10 +8,10 @@ export default function Activity() {
   const log = useApi<any[]>('/audit');
   const [open, setOpen] = useState<number | null>(null);
   return (
-    <Page title="Activity log" icon={<IconActivity />} accent="indigo">
+    <Page title="Activity log" subtitle="Every change, who made it and when" icon={<IconActivity />} accent="indigo">
       <Alert>{log.error}</Alert>
       <Card>
-        <p className="mb-3 text-sm text-slate-600">Every change is recorded here with who made it and when. Records are never deleted; mistakes are voided.</p>
+        
         <Table head={['When', 'Who', 'Action', 'Record', '']} empty="No activity yet">
           {(log.data ?? []).map((r) => (
             <Fragment key={r.id}>

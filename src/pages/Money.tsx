@@ -3,7 +3,7 @@ import { TxList, describeEntry, entryItems } from '../TxList.tsx';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
-import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Table, useAction, useApi } from '../ui.tsx';
+import { Alert, Badge, Button, Card, Field, HelpTip, Input, Modal, Page, Select, Table, useAction, useApi } from '../ui.tsx';
 
 type Mode = 'transfer' | 'expense' | 'income' | 'withdrawal' | 'capital';
 const TITLES: Record<Mode, string> = {
@@ -11,7 +11,7 @@ const TITLES: Record<Mode, string> = {
   expense: 'Record an expense',
   income: 'Record other income',
   withdrawal: 'Owner withdrawal (business → personal)',
-  capital: 'Owner capital (personal → business)',
+  capital: 'Owner investment (personal → business)',
 };
 const TYPE_LABEL: Record<string, string> = {
   opening: 'Opening balance',
@@ -23,7 +23,7 @@ const TYPE_LABEL: Record<string, string> = {
   expense: 'Expense',
   income: 'Income',
   owner_withdrawal: 'Owner withdrawal',
-  owner_capital: 'Owner capital',
+  owner_capital: 'Owner investment',
   reversal: 'Void',
 };
 
@@ -49,7 +49,7 @@ export default function Money() {
           <Button kind="secondary" onClick={() => setMode('transfer')}>Transfer</Button>
           <Button kind="secondary" onClick={() => setMode('withdrawal')}>Owner withdrawal</Button>
           <Button kind="secondary" onClick={() => setMode('income')}>Other income</Button>
-          <Button kind="ghost" onClick={() => setMode('capital')}>Owner capital</Button>
+          <Button kind="ghost" onClick={() => setMode('capital')}>Owner investment</Button>
         </>
       }
     >
@@ -167,7 +167,7 @@ function MoneyForm({ mode, accounts, onClose, onDone }: { mode: Mode; accounts: 
               <Field label={`Amount sent${fromAcc ? ` (${fromAcc.currency})` : ''}`}>
                 <Input inputMode="decimal" value={f.amount ?? ''} onChange={set('amount')} />
               </Field>
-              <Field label={`Amount received${toAcc ? ` (${toAcc.currency})` : ''}`} hint={cross ? 'Required for an exchange' : 'Leave blank if no charge'}>
+              <Field label={`Amount received${toAcc ? ` (${toAcc.currency})` : ''}`} hint={cross ? 'Required for an exchange' : 'Blank = same as sent'} help={cross ? undefined : 'If less arrives than was sent, the difference is saved as a transfer charge.'}>
                 <Input inputMode="decimal" value={f.amount_to ?? ''} onChange={set('amount_to')} />
               </Field>
             </div>
@@ -176,7 +176,6 @@ function MoneyForm({ mode, accounts, onClose, onDone }: { mode: Mode; accounts: 
                 <Input inputMode="decimal" value={f.rate ?? latestRate} onChange={set('rate')} />
               </Field>
             )}
-            {!cross && <p className="text-xs text-slate-500">If less arrives than was sent, the difference is saved as a transfer charge.</p>}
           </>
         ) : (
           <>
@@ -237,8 +236,9 @@ function VoidEntry({ entry, onClose, onDone }: { entry: any; onClose: () => void
   return (
     <Modal open title="Void this entry?" onClose={onClose}>
       <Alert>{act.error}</Alert>
-      <p className="mb-3 text-sm text-slate-600">
-        Nothing is deleted. A reversing entry is added on today's books so the balances go back, and both stay in the history.
+      <p className="mb-3 flex items-center text-sm text-slate-600">
+        Balances go back to how they were.
+        <HelpTip>Nothing is deleted. A cancelling entry is added today, and both stay in the history.</HelpTip>
       </p>
       <Field label="Reason">
         <Input value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -289,7 +289,6 @@ function UsdCard() {
           </tr>
         ))}
       </Table>
-      <p className="mt-2 text-xs text-slate-500">The difference is a gain or loss on paper only. It becomes real when you exchange the USD, and the exchange records it.</p>
     </Card>
   );
 }
