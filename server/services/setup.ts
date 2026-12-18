@@ -115,7 +115,15 @@ export async function listEntries(ctx: Ctx, opts: { limit?: number; account_id?:
   const args: unknown[] = opts.account_id ? [opts.account_id] : [];
   const entries = await all<any>(
     ctx.db,
-    `SELECT e.* FROM journal_entries e ${where} ORDER BY e.date DESC, e.id DESC LIMIT ?`,
+    `SELECT e.*,
+            CASE e.ref_type
+              WHEN 'sale' THEN e.ref_id
+              WHEN 'payment' THEN (SELECT sale_id FROM payments WHERE id = e.ref_id)
+              WHEN 'refund' THEN (SELECT sale_id FROM refunds WHERE id = e.ref_id)
+            END AS sale_id,
+            (SELECT memo FROM journal_entries o WHERE o.id = e.reversal_of) AS reversed_memo,
+            (SELECT type FROM journal_entries o WHERE o.id = e.reversal_of) AS reversed_type
+       FROM journal_entries e ${where} ORDER BY e.date DESC, e.id DESC LIMIT ?`,
     ...args,
     Math.min(opts.limit ?? 100, 500),
   );
