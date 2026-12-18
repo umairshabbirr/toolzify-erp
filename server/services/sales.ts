@@ -21,7 +21,13 @@ async function saleOutstanding(ctx: Ctx, saleId: number) {
   const s = await one<any>(ctx.db, 'SELECT * FROM sales WHERE id = ?', saleId);
   if (!s) throw notFound('Sale');
   const paid = await one<{ p: number }>(ctx.db, 'SELECT COALESCE(SUM(pkr_amount),0) AS p FROM payments WHERE sale_id = ? AND voided_at IS NULL', saleId);
-  return { sale: s, paid: paid!.p, outstanding: s.voided_at ? 0 : s.total - paid!.p };
+  const r = await one<{ refunded: number; credited: number }>(
+    ctx.db,
+    "SELECT COALESCE(SUM(amount),0) AS refunded, COALESCE(SUM(credit_amount),0) AS credited FROM refunds WHERE sale_id = ? AND status = 'approved'",
+    saleId,
+  );
+  // An approved refund first cancels what the customer still owed (credit); only the rest is paid back.
+  return { sale: s, paid: paid!.p, refunded: r!.refunded, credited: r!.credited, outstanding: s.voided_at ? 0 : s.total - paid!.p - r!.credited };
 }
 
 interface PaymentInput {
@@ -102,8 +108,12 @@ export async function createSale(ctx: Ctx, body: any) {
     const unit_price = int(it.unit_price ?? product?.default_price, 'Price', { min: 0 });
     const line_total = qty * unit_price;
     subtotal += line_total;
+    // Warranty: typed on the sale item, else the product's default. Blank/null = no warranty.
+    const wRaw = it.warranty_days;
+    const warranty_days = wRaw === undefined ? (product?.warranty_days ?? null) : wRaw === null || wRaw === '' ? null : int(wRaw, 'Warranty days', { min: 0 });
+    if (warranty_days !== null && warranty_days > 3660) throw bad('Warranty must be 3660 days or fewer');
     const itemId = await ctx.alloc('sale_items');
-    items.push({ id: itemId, product_id: product?.id ?? null, description, qty, unit_price, line_total });
+    items.push({ id: itemId, product_id: product?.id ?? null, description, qty, unit_price, line_total, warranty_days });
     let subId: number | null = null;
     if (product?.type === 'subscription') {
       let start = it.start_date ? date(it.start_date, 'Start date') : d;
@@ -122,6 +132,7 @@ export async function createSale(ctx: Ctx, body: any) {
       subId = await ctx.alloc('subscriptions');
       subs.push({
         id: subId,
+        sale_item_id: itemId,
         product_id: product.id,
         product_name: product.name,
         start_date: start,
@@ -170,7 +181,7 @@ export async function createSale(ctx: Ctx, body: any) {
     ),
   ];
   for (const it of items) {
-    stmts.push(stmt(ctx.db, 'INSERT INTO sale_items (id, sale_id, product_id, description, qty, unit_price, line_total) VALUES (?, ?, ?, ?, ?, ?, ?)', it.id, saleId, it.product_id, it.description, it.qty, it.unit_price, it.line_total));
+    stmts.push(stmt(ctx.db, 'INSERT INTO sale_items (id, sale_id, product_id, description, qty, unit_price, line_total, warranty_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', it.id, saleId, it.product_id, it.description, it.qty, it.unit_price, it.line_total, it.warranty_days));
   }
   let entryId: number | null = null;
   if (total > 0) {
@@ -193,9 +204,9 @@ export async function createSale(ctx: Ctx, body: any) {
     stmts.push(
       stmt(
         ctx.db,
-        `INSERT INTO subscriptions (id, customer_id, product_id, product_name, sale_id, start_date, expiry_date, price, renewed_from_id, account_note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        s.id, customer.id, s.product_id, s.product_name, saleId, s.start_date, s.expiry_date, s.price, isRenewal ? renewFrom.id : null, s.account_note ?? (isRenewal ? renewFrom.account_note : null),
+        `INSERT INTO subscriptions (id, customer_id, product_id, product_name, sale_id, sale_item_id, start_date, expiry_date, price, renewed_from_id, account_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        s.id, customer.id, s.product_id, s.product_name, saleId, s.sale_item_id, s.start_date, s.expiry_date, s.price, isRenewal ? renewFrom.id : null, s.account_note ?? (isRenewal ? renewFrom.account_note : null),
       ),
     );
     if (isRenewal) {
@@ -262,6 +273,8 @@ export async function voidPayment(ctx: Ctx, paymentId: number, body: any) {
   const p = await one<any>(ctx.db, 'SELECT * FROM payments WHERE id = ?', paymentId);
   if (!p) throw notFound('Payment');
   if (p.voided_at) throw bad('Payment is already voided');
+  const paidOut = await one<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM refunds WHERE sale_id = ? AND status = 'approved' AND cash_amount > 0", p.sale_id);
+  if (paidOut!.n > 0) throw bad('Money from this sale was refunded to the customer. Void that refund first, then the payment');
   const reason = str(body.reason, 'Reason', { required: true, max: 300 })!;
   const r = await buildReversal(ctx, p.journal_entry_id, `Void payment ${p.number}: ${reason}`);
   await ctx.db.batch([
@@ -277,6 +290,8 @@ export async function voidSale(ctx: Ctx, saleId: number, body: any) {
   if (sale.voided_at) throw bad('Sale is already voided');
   const live = await one<{ n: number }>(ctx.db, 'SELECT COUNT(*) AS n FROM payments WHERE sale_id = ? AND voided_at IS NULL', saleId);
   if (live!.n > 0) throw bad('Void its payments first (refund recorded), then void the sale');
+  const open = await one<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM refunds WHERE sale_id = ? AND status IN ('pending','approved')", saleId);
+  if (open!.n > 0) throw bad('This sale has refunds. Reject or void them first, then void the sale');
   const reason = str(body.reason, 'Reason', { required: true, max: 300 })!;
   const stmts: Stmt[] = [];
   if (sale.journal_entry_id) {
@@ -308,7 +323,10 @@ export async function listSales(ctx: Ctx, opts: { from?: string; to?: string; st
     ctx.db,
     `SELECT s.*, c.code AS customer_code, c.name AS customer_name,
             (SELECT GROUP_CONCAT(description, ', ') FROM sale_items WHERE sale_id = s.id) AS items,
-            COALESCE((SELECT SUM(pkr_amount) FROM payments WHERE sale_id = s.id AND voided_at IS NULL), 0) AS paid
+            COALESCE((SELECT SUM(pkr_amount) FROM payments WHERE sale_id = s.id AND voided_at IS NULL), 0) AS paid,
+            COALESCE((SELECT SUM(amount) FROM refunds WHERE sale_id = s.id AND status = 'approved'), 0) AS refunded,
+            COALESCE((SELECT SUM(credit_amount) FROM refunds WHERE sale_id = s.id AND status = 'approved'), 0) AS credited,
+            (SELECT COUNT(*) FROM refunds WHERE sale_id = s.id AND status = 'pending') AS refunds_pending
        FROM sales s JOIN customers c ON c.id = s.customer_id
       WHERE ${where.join(' AND ')}
       ORDER BY s.date DESC, s.id DESC LIMIT ?`,
@@ -316,16 +334,26 @@ export async function listSales(ctx: Ctx, opts: { from?: string; to?: string; st
     Math.min(opts.limit ?? 200, 1000),
   );
   for (const r of rows) {
-    r.outstanding = r.voided_at ? 0 : r.total - r.paid;
-    r.payment_status = r.voided_at ? 'void' : r.outstanding <= 0 ? 'paid' : r.paid > 0 ? 'partly paid' : 'unpaid';
+    r.outstanding = r.voided_at ? 0 : r.total - r.paid - r.credited;
+    r.payment_status = r.voided_at
+      ? 'void'
+      : r.refunded > 0 && r.refunded >= r.total
+        ? 'refunded'
+        : r.outstanding <= 0
+          ? 'paid'
+          : r.paid > 0
+            ? 'partly paid'
+            : 'unpaid';
   }
   return opts.status ? rows.filter((r) => r.payment_status === opts.status) : rows;
 }
 
 export async function getSale(ctx: Ctx, id: number) {
-  const { sale, paid, outstanding } = await saleOutstanding(ctx, id);
+  const { sale, paid, outstanding, refunded, credited } = await saleOutstanding(ctx, id);
   sale.paid = paid;
   sale.outstanding = outstanding;
+  sale.refunded = refunded;
+  sale.credited = credited;
   sale.customer = await one(ctx.db, 'SELECT * FROM customers WHERE id = ?', sale.customer_id);
   sale.items = await all(
     ctx.db,
@@ -336,6 +364,11 @@ export async function getSale(ctx: Ctx, id: number) {
   );
   sale.payments = await all(ctx.db, 'SELECT p.*, a.name AS account_name, a.currency FROM payments p JOIN accounts a ON a.id = p.account_id WHERE sale_id = ? ORDER BY p.id', id);
   sale.subscriptions = await all(ctx.db, 'SELECT * FROM subscriptions WHERE sale_id = ?', id);
+  sale.refunds = await all(
+    ctx.db,
+    'SELECT r.*, si.description AS item_description, a.name AS account_name FROM refunds r JOIN sale_items si ON si.id = r.sale_item_id LEFT JOIN accounts a ON a.id = r.account_id WHERE r.sale_id = ? ORDER BY r.id DESC',
+    id,
+  );
   return sale;
 }
 
@@ -357,17 +390,18 @@ export async function getReceipt(ctx: Ctx, paymentId: number) {
     customer: sale.customer,
     subscriptions: sale.subscriptions,
     paid_to_date: paidUpTo!.s,
-    remaining: Math.max(0, sale.total - paidUpTo!.s),
+    remaining: Math.max(0, sale.total - paidUpTo!.s - (sale.credited ?? 0)),
     business: { name: settings.business_name, whatsapp: settings.whatsapp_number, footer: settings.receipt_footer },
   };
 }
 
 // ---------------- Subscriptions ----------------
 
-export type SubStatus = 'active' | 'expiring' | 'expired' | 'renewed' | 'cancelled';
+export type SubStatus = 'active' | 'expiring' | 'expired' | 'renewed' | 'cancelled' | 'refunded';
 
-export function subStatus(s: { final_status: string | null; expiry_date: string }, today: string): { status: SubStatus; days_left: number } {
+export function subStatus(s: { final_status: string | null; expiry_date: string; refund_number?: string | null }, today: string): { status: SubStatus; days_left: number } {
   const days_left = daysBetween(today, s.expiry_date);
+  if (s.final_status === 'cancelled' && s.refund_number) return { status: 'refunded', days_left };
   if (s.final_status === 'renewed' || s.final_status === 'cancelled') return { status: s.final_status, days_left };
   if (days_left < 0) return { status: 'expired', days_left };
   if (days_left <= 7) return { status: 'expiring', days_left };
@@ -385,7 +419,8 @@ export async function listSubscriptions(ctx: Ctx, opts: { status?: string; custo
             (SELECT COALESCE(SUM(p.pkr_amount),0) FROM payments p WHERE p.sale_id = s.sale_id AND p.voided_at IS NULL) AS sale_paid,
             (SELECT total FROM sales WHERE id = s.sale_id) AS sale_total,
             (SELECT i.code FROM account_assignments a JOIN inventory_accounts i ON i.id = a.account_id
-              WHERE a.subscription_id = s.id AND a.released_at IS NULL ORDER BY a.id DESC LIMIT 1) AS inventory_code
+              WHERE a.subscription_id = s.id AND a.released_at IS NULL ORDER BY a.id DESC LIMIT 1) AS inventory_code,
+            (SELECT r.number FROM refunds r WHERE r.subscription_id = s.id AND r.status = 'approved' AND r.ended_subscription = 1 ORDER BY r.id DESC LIMIT 1) AS refund_number
        FROM subscriptions s JOIN customers c ON c.id = s.customer_id
       WHERE ${where.join(' AND ')}
       ORDER BY s.expiry_date ASC LIMIT 2000`,

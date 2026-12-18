@@ -9,6 +9,7 @@ import * as money from './services/money.ts';
 import * as reports from './services/reports.ts';
 import * as inventory from './services/inventory.ts';
 import * as testmode from './services/testmode.ts';
+import * as refunds from './services/refunds.ts';
 
 type Vars = { ctx: Ctx; role: string };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
@@ -134,6 +135,16 @@ app.post('/sales/:id/payments', async (c) => c.json(await sales.recordPayment(c.
 app.post('/sales/:id/void', async (c) => c.json(await sales.voidSale(c.get('ctx'), id(c), await body(c))));
 app.post('/payments/:id/void', async (c) => c.json(await sales.voidPayment(c.get('ctx'), id(c), await body(c))));
 app.get('/receipts/:id', async (c) => c.json(await sales.getReceipt(c.get('ctx'), id(c))));
+
+// Refunds (warranty-based, full or custom; pending until approved)
+app.get('/refunds', async (c) =>
+  c.json(await refunds.listRefunds(c.get('ctx'), { status: c.req.query('status') || undefined, customer_id: c.req.query('customer_id') ? int(c.req.query('customer_id'), 'customer') : undefined, sale_id: c.req.query('sale_id') ? int(c.req.query('sale_id'), 'sale') : undefined })),
+);
+app.post('/refunds/quote', async (c) => c.json(await refunds.quote(c.get('ctx'), await body(c))));
+app.post('/refunds', async (c) => c.json(await refunds.createRefund(c.get('ctx'), await body(c)), 201));
+app.post('/refunds/:id/approve', async (c) => c.json(await refunds.approveRefund(c.get('ctx'), id(c), await body(c))));
+app.post('/refunds/:id/reject', async (c) => c.json(await refunds.rejectRefund(c.get('ctx'), id(c), await body(c))));
+app.post('/refunds/:id/void', async (c) => c.json(await refunds.voidRefund(c.get('ctx'), id(c), await body(c))));
 
 // Subscriptions
 app.get('/subscriptions', async (c) =>

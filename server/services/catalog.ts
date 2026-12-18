@@ -205,7 +205,9 @@ export async function getCustomer(ctx: Ctx, id: number) {
     ctx.db,
     `SELECT s.*, (SELECT GROUP_CONCAT(description, ', ') FROM sale_items WHERE sale_id = s.id) AS items,
             (SELECT GROUP_CONCAT(i.code, ', ') FROM sale_items si JOIN account_assignments a ON a.sale_item_id = si.id JOIN inventory_accounts i ON i.id = a.account_id WHERE si.sale_id = s.id) AS account_codes,
-            COALESCE((SELECT SUM(pkr_amount) FROM payments WHERE sale_id = s.id AND voided_at IS NULL), 0) AS paid
+            COALESCE((SELECT SUM(pkr_amount) FROM payments WHERE sale_id = s.id AND voided_at IS NULL), 0) AS paid,
+            COALESCE((SELECT SUM(amount) FROM refunds WHERE sale_id = s.id AND status = 'approved'), 0) AS refunded,
+            COALESCE((SELECT SUM(credit_amount) FROM refunds WHERE sale_id = s.id AND status = 'approved'), 0) AS credited
        FROM sales s WHERE s.customer_id = ? ORDER BY s.date DESC, s.id DESC`,
     id,
   );
@@ -215,9 +217,22 @@ export async function getCustomer(ctx: Ctx, id: number) {
       WHERE p.customer_id = ? ORDER BY p.date DESC, p.id DESC`,
     id,
   );
-  c.subscriptions = await all(ctx.db, 'SELECT * FROM subscriptions WHERE customer_id = ? ORDER BY expiry_date DESC', id);
+  c.subscriptions = await all(
+    ctx.db,
+    `SELECT s.*, (SELECT r.number FROM refunds r WHERE r.subscription_id = s.id AND r.status = 'approved' AND r.ended_subscription = 1 ORDER BY r.id DESC LIMIT 1) AS refund_number
+       FROM subscriptions s WHERE s.customer_id = ? ORDER BY s.expiry_date DESC`,
+    id,
+  );
+  c.refunds = await all(
+    ctx.db,
+    `SELECT r.*, s.number AS sale_number, si.description AS item_description, a.name AS account_name
+       FROM refunds r JOIN sales s ON s.id = r.sale_id JOIN sale_items si ON si.id = r.sale_item_id LEFT JOIN accounts a ON a.id = r.account_id
+      WHERE r.customer_id = ? ORDER BY r.id DESC`,
+    id,
+  );
   c.accounts = await inventory.customerAccounts(ctx, id);
-  c.total_spent = (c.sales as any[]).filter((s) => !s.voided_at && !s.is_opening).reduce((t, s) => t + s.total, 0);
+  c.total_spent = (c.sales as any[]).filter((s) => !s.voided_at && !s.is_opening).reduce((t, s) => t + s.total - s.refunded, 0);
+  c.total_refunded = (c.refunds as any[]).filter((r) => r.status === 'approved').reduce((t, r) => t + r.amount, 0);
   return c;
 }
 
@@ -247,6 +262,13 @@ function productFields(body: any, before?: any) {
     default_cost: int(pick('default_cost') ?? 0, 'Default cost', { min: 0 }),
     description: str(pick('description'), 'Description', { max: 1000 }),
     shared_account: pick('shared_account') ? 1 : 0,
+    warranty_days: (() => {
+      const w = pick('warranty_days');
+      if (w === null || w === undefined || w === '') return null;
+      const n = int(w, 'Warranty days', { min: 0 });
+      if (n > 3660) throw bad('Warranty must be 3660 days or fewer');
+      return n;
+    })() as number | null,
     seats_per_account: null as number | null,
     account_cost: null as number | null,
   };
@@ -268,8 +290,8 @@ export async function createProduct(ctx: Ctx, body: any) {
   await ctx.db.batch([
     stmt(
       ctx.db,
-      'INSERT INTO products (id, name, category, type, duration_value, duration_unit, default_price, default_cost, description, shared_account, seats_per_account, account_cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, f.name, f.category, f.type, f.duration_value, f.duration_unit, f.default_price, f.default_cost, f.description, f.shared_account, f.seats_per_account, f.account_cost,
+      'INSERT INTO products (id, name, category, type, duration_value, duration_unit, default_price, default_cost, description, shared_account, seats_per_account, account_cost, warranty_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, f.name, f.category, f.type, f.duration_value, f.duration_unit, f.default_price, f.default_cost, f.description, f.shared_account, f.seats_per_account, f.account_cost, f.warranty_days,
     ),
     audit(ctx, 'create', 'product', id, null, f),
   ]);
@@ -287,8 +309,8 @@ export async function updateProduct(ctx: Ctx, id: number, body: any) {
   await ctx.db.batch([
     stmt(
       ctx.db,
-      'UPDATE products SET name = ?, category = ?, type = ?, duration_value = ?, duration_unit = ?, default_price = ?, default_cost = ?, description = ?, shared_account = ?, seats_per_account = ?, account_cost = ?, archived_at = ? WHERE id = ?',
-      f.name, f.category, f.type, f.duration_value, f.duration_unit, f.default_price, f.default_cost, f.description, f.shared_account, f.seats_per_account, f.account_cost, archived_at, id,
+      'UPDATE products SET name = ?, category = ?, type = ?, duration_value = ?, duration_unit = ?, default_price = ?, default_cost = ?, description = ?, shared_account = ?, seats_per_account = ?, account_cost = ?, warranty_days = ?, archived_at = ? WHERE id = ?',
+      f.name, f.category, f.type, f.duration_value, f.duration_unit, f.default_price, f.default_cost, f.description, f.shared_account, f.seats_per_account, f.account_cost, f.warranty_days, archived_at, id,
     ),
     audit(ctx, 'update', 'product', id, before, { ...f, archived_at }),
   ]);

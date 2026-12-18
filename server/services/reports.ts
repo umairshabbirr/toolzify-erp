@@ -216,6 +216,13 @@ export async function profitReport(ctx: Ctx, q: { from?: string; to?: string }) 
     from, to,
   );
   const revenue = -rows.filter((r) => r.kind === 'revenue').reduce((t, r) => t + r.total, 0);
+  // Refunds sit in a contra-revenue account, so revenue above is already net of them.
+  const refunds = rows.find((r) => r.system_key === 'refunds')?.total ?? 0;
+  const refundCash = await one<{ t: number; n: number }>(
+    ctx.db,
+    "SELECT COALESCE(SUM(cash_amount),0) AS t, COUNT(*) AS n FROM refunds WHERE status = 'approved' AND refund_date BETWEEN ? AND ?",
+    from, to,
+  );
   const otherIncome = -rows.filter((r) => r.kind === 'income').reduce((t, r) => t + r.total, 0);
   const expenses = rows.filter((r) => r.kind === 'expense' && r.total !== 0).map((r) => ({ name: r.name, total: r.total }));
   const expenseTotal = expenses.reduce((t, r) => t + r.total, 0);
@@ -224,7 +231,7 @@ export async function profitReport(ctx: Ctx, q: { from?: string; to?: string }) 
   const received = await one<{ t: number }>(ctx.db, 'SELECT COALESCE(SUM(pkr_amount),0) AS t FROM payments WHERE voided_at IS NULL AND date BETWEEN ? AND ?', from, to);
   return {
     from, to,
-    revenue, other_income: otherIncome, expenses, expense_total: expenseTotal,
+    revenue, gross_sales: revenue + refunds, refunds, refunds_count: refundCash!.n, refunds_paid_back: refundCash!.t, other_income: otherIncome, expenses, expense_total: expenseTotal,
     profit: revenue + otherIncome - expenseTotal,
     cash_received: received!.t,
     owner_withdrawals: withdrawals, owner_capital: capital,
@@ -274,7 +281,8 @@ export async function receivablesAging(ctx: Ctx) {
   const sales = await all<any>(
     ctx.db,
     `SELECT s.id, s.number, s.date, s.total, s.is_opening, c.id AS customer_id, c.code, c.name, c.whatsapp, c.phone,
-            s.total - COALESCE((SELECT SUM(pkr_amount) FROM payments WHERE sale_id = s.id AND voided_at IS NULL),0) AS outstanding
+            s.total - COALESCE((SELECT SUM(pkr_amount) FROM payments WHERE sale_id = s.id AND voided_at IS NULL),0)
+                    - COALESCE((SELECT SUM(credit_amount) FROM refunds WHERE sale_id = s.id AND status = 'approved'),0) AS outstanding
        FROM sales s JOIN customers c ON c.id = s.customer_id
       WHERE s.voided_at IS NULL`,
   );
@@ -315,11 +323,13 @@ export async function monthlyTrend(ctx: Ctx) {
     const r = rows.filter((x) => x.ym === ym);
     const sum = (f: (x: any) => boolean) => r.filter(f).reduce((t, x) => t + x.total, 0);
     const sales = -sum((x) => x.kind === 'revenue');
+    const refunds = sum((x) => x.system_key === 'refunds');
     const bizExp = sum((x) => x.book === 'business' && x.kind === 'expense');
     const bizInc = -sum((x) => x.book === 'business' && x.kind === 'income');
     return {
       month: ym,
       sales,
+      refunds,
       received: received.find((x) => x.ym === ym)?.t ?? 0,
       business_expenses: bizExp,
       profit: sales + bizInc - bizExp,
