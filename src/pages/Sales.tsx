@@ -206,15 +206,12 @@ export function NewSale() {
                       )}
                       {p?.type === 'subscription' && (
                         <>
-                          <Field label="Starts" hint={renewId ? 'Blank = day after the old expiry' : undefined} className="md:col-span-2">
-                            <Input type="date" value={it.start_date} onChange={(e) => setItem(i, { start_date: e.target.value })} />
-                          </Field>
                           <DurationField
                             className="md:col-span-2"
                             value={it.duration_value}
                             unit={it.duration_unit}
-                            start={it.start_date || (renewId ? '' : date)}
-                            fallback={renewId ? 'Expiry is worked out from the start' : undefined}
+                            start={renewId ? '' : date}
+                            fallback={renewId ? 'Counted from the day after the old expiry' : undefined}
                             onChange={(v, u) => setItem(i, { duration_value: v, duration_unit: u })}
                           />
                           {!p.accounts_total && (
