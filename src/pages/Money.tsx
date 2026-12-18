@@ -1,4 +1,5 @@
-import { IconArrowRight, IconCaretRight, IconCoins, IconIn, IconMoney, IconOut, IconReceipt, IconRefund, IconBank } from '../icons.tsx';
+import { IconMoney } from '../icons.tsx';
+import { TxList, describeEntry, entryItems } from '../TxList.tsx';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
@@ -293,82 +294,20 @@ function UsdCard() {
   );
 }
 
-// ---------------- Recent entries in plain words ----------------
+// ---------------- Recent entries ----------------
 
-type Tone = 'in' | 'out' | 'neutral' | 'sale';
-type Story = { icon: React.ReactNode; tone: Tone; title: React.ReactNode; detail: string; amount: string; sign: '+' | '−' | ''; caption: string };
-
-const money_ = (l: any) => (l ? money(Math.abs(l.amount), l.currency) : '');
-
-/** Turns one double-entry record into a sentence with one clear amount. */
-function describe(e: any): Story {
-  const lines: any[] = e.lines ?? [];
-  const moneyLines = lines.filter((l) => l.account_kind === 'money');
-  const inn = moneyLines.find((l) => l.amount > 0);
-  const out = moneyLines.find((l) => l.amount < 0);
-  const cust = lines.find((l) => l.customer_name)?.customer_name;
-  const other = (kind: string) => lines.find((l) => l.account_kind === kind);
-  const memoRef = (e.memo ?? '').replace(/^(Sale|Payment|Refund)\s+/, '');
-  switch (e.type) {
-    case 'sale': {
-      const ar = lines.find((l) => l.account_kind === 'receivable' && l.amount > 0) ?? lines.find((l) => l.amount > 0);
-      return { icon: <IconReceipt />, tone: 'sale', title: <>Sale to <b>{cust ?? 'customer'}</b></>, detail: memoRef, amount: money_(ar), sign: '', caption: 'Added to what they owe' };
-    }
-    case 'payment':
-      return { icon: <IconIn />, tone: 'in', title: <><b>{cust ?? 'Customer'}</b> paid into {inn?.account_name}</>, detail: memoRef, amount: money_(inn), sign: '+', caption: 'Money in' };
-    case 'refund':
-      return { icon: <IconRefund />, tone: 'out', title: <>Refund to <b>{cust ?? 'customer'}</b>{out ? <> from {out.account_name}</> : null}</>, detail: memoRef, amount: money_(out ?? lines.find((l) => l.amount < 0)), sign: out ? '−' : '', caption: out ? 'Money out' : 'Taken off what they owe' };
-    case 'transfer':
-    case 'exchange':
-      return { icon: <IconArrowRight />, tone: 'neutral', title: <>{e.type === 'exchange' ? 'Exchanged' : 'Moved'} {out?.account_name} → {inn?.account_name}</>, detail: /^(Transfer|Exchange)\b/.test(e.memo ?? '') ? '' : e.memo ?? '', amount: money_(out), sign: '', caption: inn && out && inn.currency !== out.currency ? `Got ${money_(inn)}` : 'Between your accounts' };
-    case 'expense': {
-      const cat = other('expense');
-      return { icon: <IconOut />, tone: 'out', title: <>{cat?.account_name ?? 'Expense'} paid from {out?.account_name}</>, detail: e.memo ?? '', amount: money_(out), sign: '−', caption: `${cat?.book === 'personal' ? 'Personal' : 'Business'} spending` };
-    }
-    case 'income': {
-      const cat = other('income');
-      return { icon: <IconIn />, tone: 'in', title: <>{cat?.account_name ?? 'Income'} into {inn?.account_name}</>, detail: e.memo ?? '', amount: money_(inn), sign: '+', caption: 'Money in' };
-    }
-    case 'owner_withdrawal':
-      return { icon: <IconBank />, tone: 'neutral', title: <>Took money out of the business{out ? <>: {out.account_name} → {inn?.account_name ?? 'personal'}</> : null}</>, detail: e.memo ?? '', amount: money_(out), sign: '', caption: 'Business → personal' };
-    case 'owner_capital':
-      return { icon: <IconBank />, tone: 'neutral', title: <>Put money into the business{out ? <>: {out.account_name} → {inn?.account_name ?? 'business'}</> : null}</>, detail: e.memo ?? '', amount: money_(out), sign: '', caption: 'Personal → business' };
-    case 'opening': {
-      const total = moneyLines.filter((l) => l.amount > 0 && l.currency !== 'USD').reduce((t, l) => t + l.amount, 0);
-      return { icon: <IconCoins />, tone: 'neutral', title: <>Opening balances for {moneyLines.length} account{moneyLines.length === 1 ? '' : 's'}</>, detail: 'Starting amounts', amount: money(total), sign: '', caption: 'Starting point' };
-    }
-    case 'reversal': {
-      const pos = lines.find((l) => l.amount > 0);
-      return { icon: <IconRefund />, tone: 'neutral', title: <>Cancelled: {e.reversed_memo ?? (TYPE_LABEL[e.reversed_type] ?? 'an earlier entry')}</>, detail: (e.memo ?? '').replace(/^Void:\s*/, 'Reason: '), amount: money_(pos), sign: '', caption: 'Undoes the original' };
-    }
-    default: {
-      const pos = lines.find((l) => l.amount > 0);
-      return { icon: <IconCoins />, tone: 'neutral', title: TYPE_LABEL[e.type] ?? e.type, detail: e.memo ?? '', amount: money_(pos), sign: '', caption: '' };
-    }
-  }
-}
-
-const toneCls: Record<Tone, { chip: string; amount: string }> = {
-  in: { chip: 'bg-emerald-500/12 text-emerald-700', amount: 'text-emerald-700' },
-  out: { chip: 'bg-rose-500/12 text-rose-700', amount: 'text-rose-700' },
-  sale: { chip: 'bg-violet-500/12 text-violet-700', amount: 'text-slate-900' },
-  neutral: { chip: 'bg-sky-500/12 text-sky-700', amount: 'text-slate-900' },
-};
-
-const FILTERS: [string, string, (s: Story, e: any) => boolean][] = [
-  ['all', 'All', () => true],
-  ['in', 'Money in', (s) => s.tone === 'in'],
-  ['out', 'Money out', (s) => s.tone === 'out'],
-  ['sale', 'Sales', (s) => s.tone === 'sale'],
-  ['moves', 'Moves', (_s, e) => ['transfer', 'exchange', 'owner_withdrawal', 'owner_capital'].includes(e.type)],
+const FILTERS: [string, string][] = [
+  ['all', 'All'],
+  ['in', 'Money in'],
+  ['out', 'Money out'],
+  ['sale', 'Sales'],
+  ['move', 'Moves'],
 ];
 
 function RecentEntries({ entries, onVoid }: { entries: any[] | null; onVoid: (e: any) => void }) {
   const [filter, setFilter] = useState('all');
-  const [open, setOpen] = useState<number | null>(null);
-  const rows = (entries ?? []).map((e) => ({ e, s: describe(e) }));
-  const test = FILTERS.find((f) => f[0] === filter)![2];
-  const shown = rows.filter(({ e, s }) => test(s, e));
+  const items = entryItems(entries, onVoid);
+  const shown = items && (filter === 'all' ? items : items.filter((it, i) => describeEntry(entries![i]).kind === filter));
   return (
     <Card
       title="Recent entries"
@@ -382,59 +321,7 @@ function RecentEntries({ entries, onVoid }: { entries: any[] | null; onVoid: (e:
         </div>
       }
     >
-      {entries && shown.length === 0 && <div className="py-8 text-center text-sm text-slate-500">Nothing here yet.</div>}
-      <ul className="-mx-2 divide-y divide-slate-200/60">
-        {shown.map(({ e, s }) => {
-          const voided = !!e.voided_by;
-          const isReversal = e.type === 'reversal';
-          const canVoid = !voided && !isReversal && !['sale', 'payment', 'refund'].includes(e.type);
-          const expanded = open === e.id;
-          const t = toneCls[s.tone];
-          return (
-            <li key={e.id} className={voided || isReversal ? 'opacity-55' : ''}>
-              <button type="button" onClick={() => setOpen(expanded ? null : e.id)} className="flex w-full items-center gap-3 rounded-2xl px-2 py-3 text-left transition hover:bg-violet-50/60">
-                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[18px] ${t.chip}`}>{s.icon}</span>
-                <span className="min-w-0 flex-1">
-                  <span className={`line-clamp-2 block text-sm leading-snug text-slate-800 sm:truncate ${voided ? 'line-through' : ''}`}>{s.title}</span>
-                  <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500">
-                    <span>{fmtDate(e.date)}</span>
-                    {s.detail && <><span>·</span><span className="truncate">{s.detail}</span></>}
-                    {voided && <Badge tone="red">Voided</Badge>}
-                  </span>
-                </span>
-                <span className="shrink-0 text-right">
-                  <span className={`block whitespace-nowrap text-sm font-semibold tabular-nums ${t.amount} ${voided ? 'line-through' : ''}`}>{s.sign}{s.amount}</span>
-                  {s.caption && <span className="hidden whitespace-nowrap text-[11px] text-slate-500 sm:block">{s.caption}</span>}
-                </span>
-                <IconCaretRight size={14} className={`shrink-0 text-slate-400 transition ${expanded ? 'rotate-90' : ''}`} />
-              </button>
-              {expanded && (
-                <div className="mb-3 ml-2 mr-2 animate-rise sm:ml-[3.25rem] rounded-2xl border border-slate-200/70 bg-white/50 p-3 text-xs">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-600">How the books recorded it</span>
-                    <span className="flex items-center gap-3">
-                      {e.sale_id && <Link to={`/sales/${e.sale_id}`} className="font-semibold text-violet-700 hover:underline">Open sale</Link>}
-                      {canVoid && <button className="font-semibold text-rose-700 hover:underline" onClick={() => onVoid(e)}>Void entry</button>}
-                    </span>
-                  </div>
-                  {e.lines.map((l: any) => (
-                    <div key={l.id} className="flex justify-between gap-3 py-0.5">
-                      <span className="min-w-0 truncate text-slate-700">
-                        {l.account_name}
-                        {l.customer_name ? ` · ${l.customer_name}` : ''} <span className="text-slate-400">({l.book})</span>
-                      </span>
-                      <span className={`whitespace-nowrap tabular-nums ${l.amount < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
-                        {l.amount > 0 ? '+' : '−'}{money(Math.abs(l.amount), l.currency)}
-                      </span>
-                    </div>
-                  ))}
-                  <p className="mt-2 text-slate-500">+ adds to that account, − takes away. Every entry balances to zero.{['sale', 'payment', 'refund'].includes(e.type) ? ' Sales, payments and refunds are voided from the sale page.' : ''}</p>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <TxList items={shown} empty="Nothing here yet." />
     </Card>
   );
 }

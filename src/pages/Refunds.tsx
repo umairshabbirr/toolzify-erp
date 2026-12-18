@@ -5,6 +5,7 @@ import { IconRefund, IconShield, IconWhatsapp } from '../icons.tsx';
 import { addDuration, api, fmtDate, money, plain, toMinor, waLink } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, HelpTip, Input, Modal, Page, Select, Stat, Table, Textarea, useAction, useApi } from '../ui.tsx';
 import { warrantyQuote } from '../../shared/warranty.ts';
+import { TxList, type TxItem } from '../TxList.tsx';
 
 type Method = 'warranty' | 'full' | 'custom';
 const METHODS: { key: Method; label: string }[] = [
@@ -473,8 +474,8 @@ export function RefundsTable({ rows, onChanged, showCustomer, empty }: { rows: a
     <>
               {r.status === 'pending' && (
                 <span className="inline-flex gap-1">
-                  <Button className="!px-3 !py-1.5 text-xs" onClick={() => setApprove(r)}>Approve</Button>
-                  <Button kind="ghost" className="!px-2 !py-1.5 text-xs text-rose-700" onClick={() => setReject(r)}>Reject</Button>
+                  <Button className="!min-h-8 !rounded-xl !px-3.5 !py-1 text-xs" onClick={() => setApprove(r)}>Approve</Button>
+                  <Button kind="ghost" className="!min-h-8 !rounded-xl !px-3 !py-1 text-xs !text-rose-700" onClick={() => setReject(r)}>Reject</Button>
                 </span>
               )}
               {r.status === 'approved' && (
@@ -484,60 +485,61 @@ export function RefundsTable({ rows, onChanged, showCustomer, empty }: { rows: a
                       <IconWhatsapp size={18} />
                     </a>
                   )}
-                  <button className="text-xs text-rose-700 underline" onClick={() => setVoidR(r)}>Void</button>
+                  <button className="text-xs font-semibold text-rose-700 hover:underline" onClick={() => setVoidR(r)}>Void refund</button>
                 </span>
               )}
     </>
   );
   return (
     <>
-      <Table head={showCustomer ? ['Refund', 'Customer', 'Why', 'Amount', 'Settled', 'Status', ''] : ['Refund', 'Why', 'Amount', 'Settled', 'Status']} empty={empty ?? 'No refunds.'}>
-        {rows.map((r) => (
-          <tr key={r.id} className={r.status === 'voided' || r.status === 'rejected' ? 'text-slate-400' : ''}>
-            <td className="whitespace-nowrap px-2 py-2">
-              <div className="font-medium text-slate-900">{r.number}</div>
-              <div className="text-xs text-slate-500">{fmtDate(r.refund_date ?? r.issue_date)}</div>
-              {!showCustomer && <div className="max-w-[9rem] truncate text-xs text-slate-500">{r.item_description}</div>}
-            </td>
-            {showCustomer && <td className="px-2 py-2">
-              {showCustomer && r.customer_id && (
-                <Link to={`/customers/${r.customer_id}`} className="block text-violet-700 hover:underline">{r.customer_code} {r.customer_name}</Link>
-              )}
-              <div className="text-xs text-slate-600">
-                {r.item_description}
-                {r.sale_number && <> · <Link to={`/sales/${r.sale_id}`} className="text-violet-700 hover:underline">{r.sale_number}</Link></>}
+      <TxList
+        empty={empty ?? 'No refunds.'}
+        items={rows.map((r): TxItem => {
+          const dead = r.status === 'voided' || r.status === 'rejected';
+          const how = r.method === 'warranty' && r.warranty_days != null ? `${r.warranty_days_left}/${r.warranty_days} warranty days left` : r.method === 'full' ? 'Full refund' : 'Custom';
+          const label: Record<string, string> = { pending: 'Waiting for approval', approved: r.cash_amount > 0 ? 'Paid back' : 'Off their balance', rejected: 'Rejected', voided: 'Voided' };
+          return {
+            key: r.id,
+            date: r.refund_date ?? r.issue_date,
+            tone: r.status === 'approved' && r.cash_amount > 0 ? 'out' : 'neutral',
+            icon: <IconRefund />,
+            title: showCustomer && r.customer_name ? <>Refund to <b>{r.customer_name}</b></> : <>Refund for {r.item_description}</>,
+            subtitle: <>{showCustomer ? `${r.item_description} · ` : ''}{r.number} · {r.reason}</>,
+            amount: money(r.amount),
+            sign: r.status === 'approved' && r.cash_amount > 0 ? '−' : '',
+            status: { label: label[r.status] ?? r.status, tone: ({ pending: 'amber', approved: 'green', rejected: 'red', voided: 'slate' } as const)[r.status as 'pending'] ?? 'slate' },
+            faded: dead,
+            struck: r.status === 'voided',
+            actions: r.status === 'pending' || r.status === 'approved' ? actions(r) : undefined,
+            details: (
+              <div className="space-y-1.5 text-slate-600">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-700">{r.number} · {fmtDate(r.refund_date ?? r.issue_date)}</span>
+                  <span className="flex items-center gap-3">
+                    {showCustomer && r.customer_id && <Link to={`/customers/${r.customer_id}`} className="font-semibold text-violet-700 hover:underline">Customer</Link>}
+                    {r.sale_id && <Link to={`/sales/${r.sale_id}`} className="font-semibold text-violet-700 hover:underline">Open sale</Link>}
+                  </span>
+                </div>
+                <div>Why: {r.reason}</div>
+                <div>
+                  How: {how}
+                  {r.amount !== r.calculated_amount && r.calculated_amount > 0 && <> · worked out {money(r.calculated_amount)}</>}
+                  {r.adjustment_note && <span className="text-amber-700"> · adjusted: {r.adjustment_note}</span>}
+                </div>
+                {(r.status === 'approved' || r.status === 'voided') && (
+                  <div>
+                    Settled:
+                    {r.cash_amount > 0 && <> {money(r.cash_amount)} sent back from {r.account_name}{r.method_note ? ` (ref ${r.method_note})` : ''}</>}
+                    {r.cash_amount > 0 && r.credit_amount > 0 && ' ·'}
+                    {r.credit_amount > 0 && <> {money(r.credit_amount)} taken off their balance</>}
+                  </div>
+                )}
+                {r.status === 'rejected' && r.reject_reason && <div>Rejected: {r.reject_reason}</div>}
               </div>
-            </td>}
-            <td className={`${showCustomer ? 'max-w-[14rem]' : 'max-w-[11rem]'} px-2 py-2 text-xs`}>
-              <div className="truncate text-slate-700" title={r.reason}>{r.reason}</div>
-              <div className="text-slate-500">
-                {r.method === 'warranty' && r.warranty_days != null
-                  ? `${r.warranty_days_left}/${r.warranty_days} warranty days left`
-                  : r.method === 'full' ? 'Full refund' : 'Custom'}
-                {r.adjustment_note && <span className="text-amber-700"> · adjusted: {r.adjustment_note}</span>}
-              </div>
-            </td>
-            <td className="whitespace-nowrap px-2 py-2 text-right font-semibold">
-              {money(r.amount)}
-              {r.amount !== r.calculated_amount && r.calculated_amount > 0 && <div className="text-[11px] font-normal text-slate-500">calc. {money(r.calculated_amount)}</div>}
-            </td>
-            <td className="px-2 py-2 text-xs text-slate-600">
-              {r.status === 'approved' || r.status === 'voided' ? (
-                <>
-                  {r.cash_amount > 0 && <div className="whitespace-nowrap" title={r.method_note ? `Ref ${r.method_note}` : undefined}>{money(r.cash_amount)} back · {r.account_name}</div>}
-                  {r.credit_amount > 0 && <div className="whitespace-nowrap">{money(r.credit_amount)} off balance</div>}
-                </>
-              ) : r.status === 'rejected' ? (
-                <span title={r.reject_reason}>{r.reject_reason}</span>
-              ) : (
-                '—'
-              )}
-            </td>
-            <td className="px-2 py-2"><Badge tone={refundTone[r.status]}>{r.status}</Badge>{!showCustomer && <div className="mt-1.5">{actions(r)}</div>}</td>
-            {showCustomer && <td className="whitespace-nowrap px-2 py-2 text-right">{actions(r)}</td>}
-          </tr>
-        ))}
-      </Table>
+            ),
+          };
+        })}
+      />
       <ApproveRefundModal refund={approve} onClose={() => setApprove(null)} onDone={onChanged} />
       {reject && (
         <ReasonModal title={`Reject ${reject.number}`} action="Reject" danger onClose={() => setReject(null)} onSubmit={async (reason) => { await api(`/refunds/${reject.id}/reject`, { body: { reason } }); onChanged(); }} />

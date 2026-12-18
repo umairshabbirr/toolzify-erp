@@ -1,4 +1,5 @@
 import { IconSales } from '../icons.tsx';
+import { TxList, paymentItem } from '../TxList.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { addDuration, api, fmtDate, money, toMinor, toRate } from '../api.ts';
@@ -422,31 +423,7 @@ export function SaleDetail() {
               </div>
             </Card>
             <Card title="Payments">
-              <Table head={['Receipt', 'Date', 'Account', 'Amount', '']} empty="No payments yet.">
-                {s.payments.map((p: any) => (
-                  <tr key={p.id} className={p.voided_at ? 'text-slate-400 line-through' : ''}>
-                    <td className="px-2 py-2">{p.number}</td>
-                    <td className="px-2 py-2">{fmtDate(p.date)}</td>
-                    <td className="px-2 py-2">{p.account_name}</td>
-                    <td className="px-2 py-2 text-right">
-                      {money(p.amount, p.currency)}
-                      {p.currency === 'USD' && <div className="text-xs">= {money(p.pkr_amount)}</div>}
-                    </td>
-                    <td className="space-x-2 whitespace-nowrap px-2 py-2 text-right">
-                      {!p.voided_at && (
-                        <>
-                          <Link className="font-semibold text-violet-700 hover:underline" to={`/receipt/${p.id}`} target="_blank">
-                            Receipt
-                          </Link>
-                          <button className="font-semibold text-rose-700 hover:underline" onClick={() => setVoidTarget({ kind: 'payment', id: p.id })}>
-                            Void
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </Table>
+              <TxList items={s.payments.map((p: any) => paymentItem(p, { onVoid: (x) => setVoidTarget({ kind: 'payment', id: x.id }) }))} empty="No payments yet." />
             </Card>
             {s.refunds.length > 0 && (
               <Card title="Refunds">

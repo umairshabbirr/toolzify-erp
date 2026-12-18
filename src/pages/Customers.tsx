@@ -1,4 +1,5 @@
 import { IconVault, IconArrowLeft, IconCaretRight, IconCheckCircle, IconCustomers, IconPlus, IconSearch, IconWhatsapp, IconFileCsv, IconInfo, IconSparkle, IconUpload, IconWarning } from '../icons.tsx';
+import { TxList, paymentItem, saleItem } from '../TxList.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, fmtDate, money, toMinor } from '../api.ts';
@@ -290,38 +291,8 @@ export function CustomerDetail() {
                 })}
               </Table>
             </Card>
-            <Card title="Sales" actions={<Button kind="ghost" onClick={() => setOpenRecv(true)}>+ Owed from before go-live</Button>}>
-              <Table head={['Date', 'Sale', 'Items', 'Total', 'Owed']} empty="No sales yet.">
-                {d.sales.map((s: any) => (
-                  <tr key={s.id} className={s.voided_at ? 'text-slate-400 line-through' : ''}>
-                    <td className="whitespace-nowrap px-2 py-2">{fmtDate(s.date)}</td>
-                    <td className="px-2 py-2"><Link to={`/sales/${s.id}`} className="text-violet-700 hover:underline">{s.number}</Link></td>
-                    <td className="max-w-[14rem] px-2 py-2">
-                      <div className="truncate">{s.items}</div>
-                      {s.account_codes && <div className="truncate font-mono text-[11px] font-semibold text-indigo-600">{s.account_codes}</div>}
-                    </td>
-                    <td className="px-2 py-2 text-right">{money(s.total)}</td>
-                    <td className="px-2 py-2 text-right">
-                      {!s.voided_at && s.total - s.paid - s.credited > 0 ? money(s.total - s.paid - s.credited) : '—'}
-                      {s.refunded > 0 && <div className="text-[11px] text-sky-700">−{money(s.refunded)} refunded</div>}
-                    </td>
-                  </tr>
-                ))}
-              </Table>
-            </Card>
-            <Card title="Payments" className="lg:col-span-2">
-              <Table head={['Receipt', 'Date', 'Sale', 'Account', 'Amount', '']} empty="No payments yet.">
-                {d.payments.map((p: any) => (
-                  <tr key={p.id} className={p.voided_at ? 'text-slate-400 line-through' : ''}>
-                    <td className="px-2 py-2">{p.number}</td>
-                    <td className="px-2 py-2">{fmtDate(p.date)}</td>
-                    <td className="px-2 py-2">{p.sale_number}</td>
-                    <td className="px-2 py-2">{p.account_name}</td>
-                    <td className="px-2 py-2 text-right">{money(p.pkr_amount)}</td>
-                    <td className="px-2 py-2 text-right">{!p.voided_at && <Link className="font-semibold text-violet-700 hover:underline" target="_blank" to={`/receipt/${p.id}`}>Receipt</Link>}</td>
-                  </tr>
-                ))}
-              </Table>
+            <Card title="History" actions={<Button kind="ghost" onClick={() => setOpenRecv(true)}>+ Owed from before go-live</Button>}>
+              <TxList items={[...d.sales.map(saleItem), ...d.payments.map((p: any) => paymentItem(p, { showSale: true }))]} empty="No sales or payments yet." />
             </Card>
             {d.refunds?.length > 0 && (
               <Card title="Refunds" className="lg:col-span-2">

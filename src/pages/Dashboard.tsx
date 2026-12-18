@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { IconArrowRight as ArrowRight, IconBank as Landmark, IconCard as Banknote, IconFunds as PiggyBank, IconHandCoins as HandCoins, IconIn as ArrowDownLeft, IconMoney as Wallet, IconOut as ArrowUpRight, IconReceipt as Receipt, IconRenewals as CalendarClock, IconTrend as TrendingUp } from '../icons.tsx';
 import { fmtDate, money } from '../api.ts';
+import { TxList, entryItems } from '../TxList.tsx';
 import { Alert, Badge, Card, Page, Skeleton, Stat, statusTone, useApi, useCountUp } from '../ui.tsx';
 
 function Money({ v, currency }: { v: number; currency?: string }) {
@@ -141,27 +142,7 @@ export default function Dashboard() {
           </div>
 
           <Card className="mt-4 animate-rise" title="Recent activity" actions={<Link to="/money" className="text-xs font-semibold text-violet-700 hover:underline">All entries</Link>}>
-            {(entries.data ?? []).length === 0 ? (
-              <p className="py-6 text-center text-sm text-slate-500">No transactions yet.</p>
-            ) : (
-              <ul className="divide-y divide-slate-200/60">
-                {(entries.data ?? []).map((e: any) => {
-                  const inflow = ['payment', 'income', 'opening', 'owner_capital'].includes(e.type);
-                  return (
-                    <li key={e.id} className={`flex items-center gap-3 py-2.5 ${e.voided_by ? 'opacity-50' : ''}`}>
-                      <div className={`flex h-8 w-8 items-center justify-center rounded-xl ${inflow ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                        {inflow ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className={`truncate text-sm font-medium text-slate-900 ${e.voided_by ? 'line-through' : ''}`}>{e.memo ?? TYPE_LABEL[e.type]}</div>
-                        <div className="text-xs text-slate-500">{fmtDate(e.date)}</div>
-                      </div>
-                      <Badge tone={e.type === 'reversal' ? 'red' : 'violet'}>{TYPE_LABEL[e.type] ?? e.type}</Badge>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            <TxList items={entryItems(entries.data)?.map((it) => ({ ...it, details: undefined }))} empty="No transactions yet." dense />
           </Card>
         </>
       )}
