@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 're
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import {
-  IconActivity, IconClose, IconContext, IconCustomers, IconDashboard, IconFunds, IconMenu, IconMoney, IconMoon, IconPlus, IconProducts, IconRefund, IconRenewals, IconReports, IconSales, IconSearch, IconSetup, IconSignOut, IconSun, IconTruck, IconVault,
+  IconActivity, IconBank, IconClose, IconContext, IconCustomers, IconDashboard, IconFunds, IconMenu, IconMoney, IconMoon, IconPlus, IconProducts, IconRefund, IconRenewals, IconReports, IconSales, IconSearch, IconSetup, IconSignOut, IconSun, IconTruck, IconVault,
 } from './icons.tsx';
 import Inventory from './pages/Inventory.tsx';
 import './index.css';
@@ -23,22 +23,21 @@ import Reports from './pages/Reports.tsx';
 import Refunds from './pages/Refunds.tsx';
 import { SuppliersList, SupplierDetail } from './pages/Suppliers.tsx';
 
-// Each section has its own accent colour (brand purple plus complementary hues).
-const NAV: [string, string, ReactNode, string][] = [
-  ['/', 'Dashboard', <IconDashboard />, 'text-violet-500'],
-  ['/renewals', 'Renewals', <IconRenewals />, 'text-fuchsia-500'],
-  ['/sales', 'Sales', <IconSales />, 'text-indigo-500'],
-  ['/refunds', 'Refunds', <IconRefund />, 'text-rose-500'],
-  ['/customers', 'Customers', <IconCustomers />, 'text-sky-500'],
-  ['/money', 'Money', <IconMoney />, 'text-emerald-500'],
-  ['/funds', 'Funds', <IconFunds />, 'text-amber-500'],
-  ['/reports', 'Reports', <IconReports />, 'text-rose-500'],
-  ['/products', 'Products', <IconProducts />, 'text-teal-500'],
-  ['/suppliers', 'Suppliers', <IconTruck />, 'text-orange-500'],
+// Sidebar: top-level pages, plus expandable groups whose sub-pages hang off a connecting line.
+// Every route stays the same; only how they are grouped in the menu changed.
+type Leaf = { to: string; label: string; icon?: ReactNode; badge?: 'renewals' };
+type Entry = Leaf | { label: string; icon: ReactNode; to?: string; children: Leaf[] };
+const NAV: Entry[] = [
+  { to: '/', label: 'Dashboard', icon: <IconDashboard /> },
+  { to: '/renewals', label: 'Renewals', icon: <IconRenewals />, badge: 'renewals' },
+  { to: '/sales', label: 'Sales', icon: <IconSales />, children: [{ to: '/refunds', label: 'Refunds' }] },
+  { to: '/customers', label: 'Customers', icon: <IconCustomers /> },
+  { label: 'Finance', icon: <IconBank />, children: [{ to: '/money', label: 'Money' }, { to: '/funds', label: 'Funds' }, { to: '/reports', label: 'Reports' }] },
+  { to: '/products', label: 'Products', icon: <IconProducts />, children: [{ to: '/inventory', label: 'Inventory' }, { to: '/suppliers', label: 'Suppliers' }] },
 ];
-const NAV_BOTTOM: [string, string, ReactNode, string][] = [
-  ['/setup', 'Setup', <IconSetup />, 'text-slate-500'],
-  ['/activity', 'Activity log', <IconActivity />, 'text-slate-500'],
+const NAV_BOTTOM: Leaf[] = [
+  { to: '/setup', label: 'Setup', icon: <IconSetup /> },
+  { to: '/activity', label: 'Activity log', icon: <IconActivity /> },
 ];
 
 export function useTheme() {
@@ -70,89 +69,105 @@ export function Wordmark({ className = '' }: { className?: string }) {
   return <span className={`wordmark ${className}`}>Toolzify</span>;
 }
 
-/**
- * A main item with a submenu (Products > Inventory). Clicking the item opens its page and the submenu;
- * the chevron only opens or closes it. It stays open while you are on any of its pages.
- */
-function NavGroup({ to, label, icon, accent, items, onClick }: { to: string; label: string; icon: ReactNode; accent: string; items: [string, string, ReactNode][]; onClick: () => void }) {
-  const { pathname } = useLocation();
-  const onParent = pathname === to || pathname.startsWith(to + '/');
-  const onChild = items.some(([p]) => pathname === p || pathname.startsWith(p + '/'));
-  const [open, setOpen] = useState(onParent || onChild);
-  useEffect(() => {
-    if (onParent || onChild) setOpen(true);
-  }, [onParent, onChild]);
+const onPath = (pathname: string, to: string) => (to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(to + '/'));
+
+const itemBase = 'group relative flex h-10 items-center gap-3 rounded-xl px-3 text-[14px] transition duration-200';
+const itemIdle = 'font-medium text-slate-600 hover:bg-slate-900/[0.045] hover:text-slate-900';
+const itemActive = 'brand-gradient font-semibold text-[#fff] shadow-lg shadow-violet-700/25';
+const iconIdle = 'text-slate-500 group-hover:text-slate-800';
+
+function Count({ n, onDark }: { n: number; onDark?: boolean }) {
+  if (!n) return null;
   return (
-    <div>
-      <div
-        className={`group relative flex items-center rounded-2xl text-sm font-medium transition duration-200 ${
-          onParent ? 'brand-gradient text-[#fff] shadow-lg shadow-violet-700/30' : onChild ? 'bg-violet-500/10 text-violet-800 dark:text-violet-200' : 'text-slate-600 hover:bg-white/60 hover:text-slate-900 dark:hover:bg-white/5'
-        }`}
-      >
-        <NavLink to={to} onClick={() => { setOpen(true); onClick(); }} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3.5">
-          <span className={`text-[19px] transition group-hover:scale-110 ${onParent ? 'text-[#fff]' : accent}`}>{icon}</span>
-          {label}
-        </NavLink>
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          aria-expanded={open}
-          aria-label={open ? `Close ${label} menu` : `Open ${label} menu`}
-          className={`mr-1.5 flex h-7 w-7 items-center justify-center rounded-lg transition ${onParent ? 'text-[#fff]/85 hover:bg-white/15' : 'text-slate-400 hover:bg-slate-500/10 hover:text-slate-700'}`}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-300 ${open ? 'rotate-180' : ''}`}><path d="m6 9 6 6 6-6" /></svg>
-        </button>
-      </div>
-      <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
-        <div className="overflow-hidden">
-          <div className="relative ml-[1.55rem] mt-1 space-y-0.5 border-l border-violet-300/50 pl-2.5 dark:border-violet-400/25">
-            {items.map(([p, l, i]) => (
-              <NavLink
-                key={p}
-                to={p}
-                onClick={onClick}
-                tabIndex={open ? 0 : -1}
-                className={({ isActive }) =>
-                  `relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium transition ${
-                    isActive ? 'brand-gradient text-[#fff] shadow-md shadow-violet-700/25' : 'text-slate-500 hover:bg-white/60 hover:text-slate-900 dark:hover:bg-white/5'
-                  }`
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <span className={`absolute -left-[13px] top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full ${isActive ? 'bg-violet-500' : 'bg-violet-300/70'}`} />
-                    <span className={`text-[16px] ${isActive ? 'text-[#fff]' : 'text-indigo-500'}`}>{i}</span>
-                    {l}
-                  </>
-                )}
-              </NavLink>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
+    <span className={`ml-auto flex h-[22px] min-w-[22px] items-center justify-center rounded-md px-1.5 text-[11.5px] font-bold ${onDark ? 'bg-[#fff]/20 text-[#fff]' : 'bg-orange-200/80 text-orange-900 dark:bg-orange-400/20 dark:text-orange-200'}`}>
+      {n}
+    </span>
   );
 }
 
-function NavItem({ to, label, icon, accent, onClick }: { to: string; label: string; icon: ReactNode; accent: string; onClick: () => void }) {
+function NavItem({ item, onClick, counts }: { item: Leaf; onClick: () => void; counts?: Record<string, number> }) {
   return (
-    <NavLink
-      to={to}
-      end={to === '/'}
-      onClick={onClick}
-      className={({ isActive }) =>
-        `group relative flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition duration-200 ${
-          isActive ? 'brand-gradient text-[#fff] shadow-lg shadow-violet-700/30' : 'text-slate-600 hover:bg-white/60 hover:text-slate-900 dark:hover:bg-white/5'
-        }`
-      }
-    >
+    <NavLink to={item.to} end={item.to === '/'} onClick={onClick} className={({ isActive }) => `${itemBase} ${isActive ? itemActive : itemIdle}`}>
       {({ isActive }) => (
         <>
-          <span className={`text-[19px] transition group-hover:scale-110 ${isActive ? 'text-[#fff]' : accent}`}>{icon}</span>
-          {label}
+          <span className={`text-[19px] ${isActive ? 'text-[#fff]' : iconIdle}`}>{item.icon}</span>
+          {item.label}
+          {item.badge && <Count n={counts?.[item.badge] ?? 0} onDark={isActive} />}
         </>
       )}
     </NavLink>
+  );
+}
+
+const Chevron = ({ open }: { open: boolean }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-300 ${open ? 'rotate-180' : ''}`}><path d="m6 9 6 6 6-6" /></svg>
+);
+
+/**
+ * An expandable section. If it has a page of its own (Sales, Products), clicking the name opens that page and
+ * the submenu; the chevron only opens or closes it. It opens by itself while you are on any of its pages.
+ */
+function NavGroup({ entry, onClick }: { entry: Extract<Entry, { children: Leaf[] }>; onClick: () => void }) {
+  const { pathname } = useLocation();
+  const onSelf = !!entry.to && onPath(pathname, entry.to);
+  const onChild = entry.children.some((c) => onPath(pathname, c.to));
+  const [open, setOpen] = useState(onSelf || onChild);
+  useEffect(() => {
+    if (onSelf || onChild) setOpen(true);
+  }, [onSelf, onChild]);
+  const tone = onSelf ? itemActive : onChild ? 'font-semibold text-slate-900' : itemIdle;
+  const icon = <span className={`text-[19px] ${onSelf ? 'text-[#fff]' : onChild ? 'text-violet-600 dark:text-violet-300' : iconIdle}`}>{entry.icon}</span>;
+  const chevron = (
+    <span className={`ml-auto flex h-6 w-6 items-center justify-center rounded-md ${onSelf ? 'text-[#fff]/85' : 'text-slate-400 group-hover:text-slate-700'}`}>
+      <Chevron open={open} />
+    </span>
+  );
+  return (
+    <div>
+      {entry.to ? (
+        <div className={`${itemBase} ${tone} !pr-1.5`}>
+          <NavLink to={entry.to} onClick={() => { setOpen(true); onClick(); }} className="flex h-full min-w-0 flex-1 items-center gap-3">
+            {icon}
+            {entry.label}
+          </NavLink>
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`${open ? 'Close' : 'Open'} ${entry.label} menu`} className="rounded-md hover:bg-slate-900/[0.06]">
+            {chevron}
+          </button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={`${itemBase} ${tone} w-full !pr-1.5 text-left`}>
+          {icon}
+          {entry.label}
+          {chevron}
+        </button>
+      )}
+      <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
+        <div className="overflow-hidden">
+          <ul className="ml-[21px] space-y-0.5 pb-1 pt-0.5">
+            {entry.children.map((c, i) => (
+              <li key={c.to} className="relative pl-[18px]">
+                {i < entry.children.length - 1 && <span aria-hidden className="absolute -bottom-0.5 left-0 top-0 border-l-[1.5px] border-slate-300/80" />}
+                <span aria-hidden className="absolute left-0 top-0 h-1/2 w-3 rounded-bl-[10px] border-b-[1.5px] border-l-[1.5px] border-slate-300/80" />
+                <NavLink
+                  to={c.to}
+                  onClick={onClick}
+                  tabIndex={open ? 0 : -1}
+                  className={({ isActive }) =>
+                    `flex h-9 items-center rounded-xl px-3 text-[13.5px] transition duration-200 ${
+                      isActive
+                        ? 'bg-white font-semibold text-violet-800 shadow-[0_4px_14px_-4px_rgba(76,29,149,0.28)] ring-1 ring-violet-900/[0.06] dark:bg-violet-500/25 dark:shadow-none dark:ring-violet-300/20'
+                        : 'font-medium text-slate-500 hover:bg-slate-900/[0.04] hover:text-slate-900'
+                    }`
+                  }
+                >
+                  {c.label}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -191,6 +206,14 @@ function Shell() {
   const [testMode, setTestMode] = useState<{ data: { active: boolean } | null }>({ data: null });
   useEffect(() => {
     if (me.data) api<{ active: boolean }>('/test-mode').then((data) => setTestMode({ data })).catch(() => {});
+  }, [me.data, loc.pathname]);
+  // Renewals badge: reminders to send today, counted per group (same customer, product, expiry), like the Renewals page.
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (me.data)
+      api<any[]>('/reminders/due')
+        .then((rows) => setCounts({ renewals: new Set(rows.map((s) => `${s.customer_id}|${s.product_id ?? s.product_name}|${s.expiry_date}|${s.stage}`)).size }))
+        .catch(() => {});
   }, [me.data, loc.pathname]);
   useEffect(() => {
     // Receipts are always light, so the saved picture looks the same for every customer.
@@ -250,20 +273,18 @@ function Shell() {
             <Wordmark className="text-[24px]" />
             <button className="ml-auto rounded-xl p-1.5 text-slate-500 md:hidden" onClick={close} aria-label="Close menu"><IconClose size={20} /></button>
           </div>
-          <nav className="no-scrollbar flex-1 space-y-1 overflow-y-auto">
-            {NAV.map(([to, label, icon, accent]) =>
-              to === '/products' ? (
-                <NavGroup key={to} to={to} label={label} icon={icon} accent={accent} onClick={close} items={[['/inventory', 'Inventory', <IconVault />]]} />
-              ) : (
-                <NavItem key={to} to={to} label={label} icon={icon} accent={accent} onClick={close} />
-              ),
-            )}
+          <nav className="no-scrollbar flex-1 space-y-0.5 overflow-y-auto">
+            <IconContext.Provider value={{ weight: 'regular', size: '1em' }}>
+              {NAV.map((e) => ('children' in e ? <NavGroup key={e.label} entry={e} onClick={close} /> : <NavItem key={e.to} item={e} onClick={close} counts={counts} />))}
+            </IconContext.Provider>
           </nav>
-          <div className="space-y-1 border-t border-slate-200/60 pt-3">
-            {NAV_BOTTOM.map(([to, label, icon, accent]) => <NavItem key={to} to={to} label={label} icon={icon} accent={accent} onClick={close} />)}
-            <button onClick={signOut} className="group flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-rose-50 hover:text-rose-700">
-              <span className="text-[19px] text-rose-500 transition group-hover:scale-110"><IconSignOut /></span> Sign out
-            </button>
+          <div className="space-y-0.5 border-t border-slate-200/70 pt-3">
+            <IconContext.Provider value={{ weight: 'regular', size: '1em' }}>
+              {NAV_BOTTOM.map((e) => <NavItem key={e.to} item={e} onClick={close} />)}
+              <button onClick={signOut} className={`${itemBase} w-full font-medium text-slate-600 hover:bg-rose-500/10 hover:text-rose-700`}>
+                <span className="text-[19px] text-slate-500 group-hover:text-rose-600"><IconSignOut /></span> Sign out
+              </button>
+            </IconContext.Provider>
           </div>
         </div>
       </aside>

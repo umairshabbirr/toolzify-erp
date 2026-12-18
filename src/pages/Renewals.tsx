@@ -10,12 +10,14 @@ const COLUMNS: [string, string][] = [
   ['overdue', 'Overdue'],
   ['today', 'Expires today'],
   ['next3', 'Next 3 days'],
-  ['next7', 'Next 7 days'],
   ['later', 'Later this month'],
 ];
 
 export default function Renewals() {
-  const board = useApi<Record<string, any[]>>('/renewals');
+  const raw = useApi<Record<string, any[]>>('/renewals');
+  // No separate "Next 7 days" section: those subscriptions show under "Later this month".
+  const data: Record<string, any[]> | null = raw.data ? { ...raw.data, later: [...(raw.data.next7 ?? []), ...(raw.data.later ?? [])] } : null;
+  const board = { ...raw, data };
   const settings = useApi<Record<string, string>>('/settings');
   const nav = useNavigate();
   const [cancel, setCancel] = useState<any>(null);
