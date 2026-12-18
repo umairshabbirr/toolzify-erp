@@ -5,6 +5,17 @@ import { assignmentOfSubscription, buildAssignment } from './inventory.ts';
 import { assertOperatingDate, buildEntry, buildReversal, getAccount, getSetting, nextNumber, pkrOf, systemAccount } from './ledger.ts';
 
 const year = (d: string) => d.slice(0, 4);
+const durationUnit = (u: unknown) => {
+  if (u !== 'day' && u !== 'month' && u !== 'year') throw bad('Duration unit must be days, months or years');
+  return u;
+};
+/** Expiry from an explicit date, or start + duration. */
+function expiryFrom(body: any, start: string, fallback?: { value: number; unit: 'day' | 'month' | 'year' } | null): string {
+  if (body.expiry_date) return date(body.expiry_date, 'Expiry date');
+  if (body.duration_value) return addDuration(start, int(body.duration_value, 'Duration', { min: 1 }), durationUnit(body.duration_unit ?? 'month'));
+  if (fallback) return addDuration(start, fallback.value, fallback.unit);
+  throw bad('Enter a duration');
+}
 
 async function saleOutstanding(ctx: Ctx, saleId: number) {
   const s = await one<any>(ctx.db, 'SELECT * FROM sales WHERE id = ?', saleId);
@@ -101,7 +112,12 @@ export async function createSale(ctx: Ctx, body: any) {
         const nextDay = addDuration(renewFrom.expiry_date, 1, 'day');
         start = nextDay > d ? nextDay : d;
       }
-      const expiry = it.expiry_date ? date(it.expiry_date, 'Expiry date') : addDuration(start, product.duration_value * qty, product.duration_unit);
+      // Expiry = start + duration (as chosen on the sale, else the product's default × qty). A typed expiry date still wins.
+      const expiry = it.expiry_date
+        ? date(it.expiry_date, 'Expiry date')
+        : it.duration_value
+          ? addDuration(start, int(it.duration_value, 'Duration', { min: 1 }), durationUnit(it.duration_unit))
+          : addDuration(start, product.duration_value * qty, product.duration_unit);
       if (expiry < start) throw bad('Expiry is before start');
       subId = await ctx.alloc('subscriptions');
       subs.push({
@@ -406,8 +422,8 @@ export async function createOpeningSubscription(ctx: Ctx, body: any) {
   if (!customer) throw notFound('Customer');
   const product = body.product_id ? await one<any>(ctx.db, 'SELECT * FROM products WHERE id = ?', int(body.product_id, 'Product')) : null;
   const product_name = product?.name ?? str(body.product_name, 'Product', { required: true, max: 120 });
-  const expiry = date(body.expiry_date, 'Expiry date');
   const start = body.start_date ? date(body.start_date, 'Start date') : ctx.today;
+  const expiry = expiryFrom(body, start, product?.duration_value ? { value: product.duration_value, unit: product.duration_unit } : null);
   const price = int(body.price ?? product?.default_price ?? 0, 'Renewal price', { min: 0 });
   const id = await ctx.alloc('subscriptions');
   const row: any = { id, customer_id: customer.id, product_id: product?.id ?? null, product_name, start_date: start, expiry_date: expiry, price, account_note: str(body.account_note, 'Account / screen', { max: 120 }), notes: str(body.notes, 'Notes', { max: 1000 }) };
@@ -435,14 +451,16 @@ export async function updateSubscription(ctx: Ctx, id: number, body: any) {
   const before = await one<any>(ctx.db, 'SELECT * FROM subscriptions WHERE id = ?', id);
   if (!before) throw notFound('Subscription');
   const after: any = {
-    expiry_date: body.expiry_date !== undefined ? date(body.expiry_date, 'Expiry date') : before.expiry_date,
     start_date: body.start_date !== undefined ? date(body.start_date, 'Start date') : before.start_date,
+    expiry_date: before.expiry_date,
     account_note: body.account_note !== undefined ? str(body.account_note, 'Account / screen', { max: 120 }) : before.account_note,
     notes: body.notes !== undefined ? str(body.notes, 'Notes', { max: 1000 }) : before.notes,
     price: body.price !== undefined ? int(body.price, 'Renewal price', { min: 0 }) : before.price,
     final_status: before.final_status,
     cancel_reason: before.cancel_reason,
   };
+  if (body.expiry_date !== undefined) after.expiry_date = date(body.expiry_date, 'Expiry date');
+  else if (body.duration_value) after.expiry_date = expiryFrom(body, after.start_date);
   if (body.cancel) {
     if (before.final_status) throw bad(`Already ${before.final_status}`);
     after.final_status = 'cancelled';

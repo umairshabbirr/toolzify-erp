@@ -54,3 +54,23 @@ export function waLink(number: string | null | undefined, text: string): string 
 export function fillTemplate(tpl: string, vars: Record<string, string>): string {
   return tpl.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`);
 }
+
+/** Same rule as the server: months keep the day, clamped to the month's last day (31 Jan + 1 month = 28/29 Feb). */
+export function addDuration(start: string, value: number, unit: 'day' | 'month' | 'year'): string {
+  const d = new Date(start + 'T00:00:00Z');
+  if (unit === 'day') d.setUTCDate(d.getUTCDate() + value);
+  else {
+    const months = unit === 'month' ? value : value * 12;
+    const day = d.getUTCDate();
+    d.setUTCDate(1);
+    d.setUTCMonth(d.getUTCMonth() + months);
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(day, last));
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+export function durationLabel(value: number | string, unit: string): string {
+  const n = Number(value);
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}

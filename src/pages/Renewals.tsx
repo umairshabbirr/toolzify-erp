@@ -3,7 +3,7 @@ import { CustomerPicker } from '../CustomerPicker.tsx';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, fillTemplate, fmtDate, money, toMinor, waLink } from '../api.ts';
-import { Alert, Badge, Button, Card, Field, Input, Modal, Page, statusTone, useAction, useApi } from '../ui.tsx';
+import { Alert, Badge, Button, Card, DurationField, Field, Input, Modal, Page, statusTone, useAction, useApi } from '../ui.tsx';
 
 const COLUMNS: [string, string][] = [
   ['overdue', 'Overdue'],
@@ -145,7 +145,13 @@ function EditModal({ sub, onClose, onDone }: { sub: any; onClose: () => void; on
       <Alert>{a.error}</Alert>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Start date"><Input type="date" value={v('start_date')} onChange={(e) => setF({ ...f, start_date: e.target.value })} /></Field>
-        <Field label="Expiry date"><Input type="date" value={v('expiry_date')} onChange={(e) => setF({ ...f, expiry_date: e.target.value })} /></Field>
+        <DurationField
+          value={f.duration_value ?? ''}
+          unit={f.duration_unit ?? 'month'}
+          start={f.duration_value ? v('start_date') : ''}
+          fallback={sub?.expiry_date ? `Now expires ${fmtDate(sub.expiry_date)}` : undefined}
+          onChange={(dv, du) => setF({ ...f, duration_value: dv, duration_unit: du })}
+        />
         <Field label="Renewal price (Rs)"><Input inputMode="decimal" value={v('price')} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
         <Field label="Account / screen"><Input value={v('account_note')} onChange={(e) => setF({ ...f, account_note: e.target.value })} /></Field>
         <Field label="Notes" className="col-span-2"><Input value={v('notes')} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
@@ -195,7 +201,14 @@ export function OpeningSubscriptionModal({ open, onClose, onDone, customerId }: 
             ))}
           </select>
         </Field>
-        <Field label="Expiry date"><Input type="date" value={f.expiry_date ?? ''} onChange={(e) => setF({ ...f, expiry_date: e.target.value })} /></Field>
+        <Field label="Started on"><Input type="date" value={f.start_date ?? ''} onChange={(e) => setF({ ...f, start_date: e.target.value })} /></Field>
+        <DurationField
+          value={f.duration_value ?? (product?.duration_value ? String(product.duration_value) : '')}
+          unit={f.duration_unit ?? product?.duration_unit ?? 'month'}
+          start={f.start_date}
+          fallback="Pick the start date"
+          onChange={(v, u) => setF({ ...f, duration_value: v, duration_unit: u })}
+        />
         <Field label="Renewal price (Rs)" hint={product ? `Default ${money(product.default_price)}` : undefined}>
           <Input inputMode="decimal" value={f.price ?? ''} onChange={(e) => setF({ ...f, price: e.target.value })} />
         </Field>
@@ -211,7 +224,13 @@ export function OpeningSubscriptionModal({ open, onClose, onDone, customerId }: 
           onClick={() =>
             a.run(async () => {
               await api('/subscriptions/opening', {
-                body: { ...f, customer_id: customerId ?? f.customer_id, price: f.price ? toMinor(f.price) : undefined },
+                body: {
+                  ...f,
+                  customer_id: customerId ?? f.customer_id,
+                  price: f.price ? toMinor(f.price) : undefined,
+                  duration_value: Number(f.duration_value ?? product?.duration_value) || undefined,
+                  duration_unit: f.duration_unit ?? product?.duration_unit ?? 'month',
+                },
               });
               setF({});
               onClose();

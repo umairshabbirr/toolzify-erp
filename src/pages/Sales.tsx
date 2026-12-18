@@ -2,7 +2,7 @@ import { IconSales } from '../icons.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
-import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, statusTone, Table, Textarea, useAction, useApi } from '../ui.tsx';
+import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, statusTone, Table, Textarea, useAction, useApi, DurationField } from '../ui.tsx';
 import { NewCustomerModal } from './Customers.tsx';
 import { CustomerPicker } from '../CustomerPicker.tsx';
 
@@ -62,10 +62,12 @@ interface Item {
   start_date: string;
   expiry_date: string;
   account_note: string;
+  duration_value: string;
+  duration_unit: string;
   inventory_account_id: string; // '' none, 'keep' (renewal: same as before), or an id
   profile_name: string;
 }
-const blankItem = (): Item => ({ product_id: '', unit_price: '', qty: '1', description: '', start_date: '', expiry_date: '', account_note: '', inventory_account_id: '', profile_name: '' });
+const blankItem = (): Item => ({ product_id: '', unit_price: '', qty: '1', description: '', start_date: '', expiry_date: '', duration_value: '', duration_unit: 'month', account_note: '', inventory_account_id: '', profile_name: '' });
 
 export function NewSale() {
   const [params] = useSearchParams();
@@ -98,6 +100,14 @@ export function NewSale() {
   }, [moneyAccounts.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const productById = (id: string) => (products.data ?? []).find((p) => String(p.id) === id);
+  // Items that arrive with a product (renewals, links) get that product's default duration.
+  useEffect(() => {
+    if (!products.data) return;
+    setItems((xs) => xs.map((it) => {
+      const p = it.product_id && !it.duration_value ? productById(it.product_id) : null;
+      return p?.duration_value ? { ...it, duration_value: String(p.duration_value), duration_unit: p.duration_unit } : it;
+    }));
+  }, [products.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const subtotal = items.reduce((t, it) => t + (toMinor(it.unit_price) || 0) * (Number(it.qty) || 0), 0);
   const disc = discount ? toMinor(discount) || 0 : 0;
   const total = subtotal - disc;
@@ -123,7 +133,8 @@ export function NewSale() {
             qty: Number(it.qty) || 1,
             unit_price: price,
             start_date: it.start_date || undefined,
-            expiry_date: it.expiry_date || undefined,
+            duration_value: it.duration_value ? Number(it.duration_value) : undefined,
+            duration_unit: it.duration_value ? it.duration_unit : undefined,
             account_note: it.account_note || undefined,
             inventory_account_id: it.inventory_account_id === 'keep' ? undefined : it.inventory_account_id ? Number(it.inventory_account_id) : null,
             profile_name: it.inventory_account_id && it.inventory_account_id !== 'keep' ? it.profile_name || undefined : undefined,
@@ -171,7 +182,7 @@ export function NewSale() {
                           value={it.product_id}
                           onChange={(e) => {
                             const np = productById(e.target.value);
-                            setItem(i, { product_id: e.target.value, unit_price: np ? String(np.default_price / 100) : it.unit_price, inventory_account_id: '', profile_name: '' });
+                            setItem(i, { product_id: e.target.value, unit_price: np ? String(np.default_price / 100) : it.unit_price, inventory_account_id: '', profile_name: '', duration_value: np?.duration_value ? String(np.duration_value) : '', duration_unit: np?.duration_unit ?? 'month' });
                           }}
                         >
                           <option value="">Choose… (or type a description)</option>
@@ -195,12 +206,17 @@ export function NewSale() {
                       )}
                       {p?.type === 'subscription' && (
                         <>
-                          <Field label="Starts" hint="Blank = sale date" className="md:col-span-2">
+                          <Field label="Starts" hint={renewId ? 'Blank = day after the old expiry' : undefined} className="md:col-span-2">
                             <Input type="date" value={it.start_date} onChange={(e) => setItem(i, { start_date: e.target.value })} />
                           </Field>
-                          <Field label="Expires" hint={`Blank = ${p.duration_value} ${p.duration_unit}(s) later`} className="md:col-span-2">
-                            <Input type="date" value={it.expiry_date} onChange={(e) => setItem(i, { expiry_date: e.target.value })} />
-                          </Field>
+                          <DurationField
+                            className="md:col-span-2"
+                            value={it.duration_value}
+                            unit={it.duration_unit}
+                            start={it.start_date || (renewId ? '' : date)}
+                            fallback={renewId ? 'Expiry is worked out from the start' : undefined}
+                            onChange={(v, u) => setItem(i, { duration_value: v, duration_unit: u })}
+                          />
                           {!p.accounts_total && (
                             <Field label="Account / screen" className="md:col-span-2">
                               <Input value={it.account_note} onChange={(e) => setItem(i, { account_note: e.target.value })} placeholder="e.g. S3" />

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { api } from './api.ts';
+import { addDuration, api, fmtDate } from './api.ts';
 
 export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
@@ -297,5 +297,56 @@ export function Modal({
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** Duration picker (number + unit) with the worked-out expiry date shown under it. */
+export function DurationField({
+  value,
+  unit,
+  onChange,
+  start,
+  label = 'Duration',
+  className = '',
+  fallback,
+}: {
+  value: string;
+  unit: string;
+  onChange: (value: string, unit: string) => void;
+  start?: string;
+  label?: string;
+  className?: string;
+  fallback?: ReactNode;
+}) {
+  const n = Number(value);
+  const ok = start && Number.isInteger(n) && n > 0;
+  const expiry = ok ? addDuration(start!, n, unit as any) : null;
+  return (
+    <Field
+      label={label}
+      className={className}
+      hint={expiry ? <span className="font-medium text-violet-700">Expires {fmtDate(expiry)}</span> : fallback}
+    >
+      <div className="flex overflow-hidden rounded-2xl border border-slate-200 bg-white/70 transition focus-within:border-violet-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-violet-500/15">
+        <input
+          type="number"
+          min={1}
+          inputMode="numeric"
+          value={value}
+          onChange={(e) => onChange(e.target.value, unit)}
+          className="w-16 min-w-0 flex-1 bg-transparent px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+          placeholder="1"
+        />
+        <select
+          value={unit}
+          onChange={(e) => onChange(value, e.target.value)}
+          className="border-l border-slate-200 bg-transparent px-3 py-2.5 text-sm font-medium text-slate-700 focus:outline-none"
+        >
+          <option value="day">{n === 1 ? 'Day' : 'Days'}</option>
+          <option value="month">{n === 1 ? 'Month' : 'Months'}</option>
+          <option value="year">{n === 1 ? 'Year' : 'Years'}</option>
+        </select>
+      </div>
+    </Field>
   );
 }

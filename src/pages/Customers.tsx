@@ -267,7 +267,7 @@ export function CustomerDetail() {
           {d.accounts?.length > 0 && <CustomerAccounts accounts={d.accounts} />}
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <Card title="Subscriptions" actions={<Button kind="ghost" onClick={() => setOpenSub(true)}>+ Running from before</Button>}>
-              <Table head={['Product', 'Expires', 'Status']} empty="No subscriptions.">
+              <Table head={['Product', 'Period', 'Status']} empty="No subscriptions.">
                 {d.subscriptions.map((s: any) => {
                   const today = new Date().toISOString().slice(0, 10);
                   const st = s.final_status ?? (s.expiry_date < today ? 'expired' : 'active');
@@ -277,7 +277,10 @@ export function CustomerDetail() {
                         {s.product_name}
                         {s.account_note && <div className="text-xs text-slate-500">{s.account_note}</div>}
                       </td>
-                      <td className="px-2 py-2">{fmtDate(s.expiry_date)}</td>
+                      <td className="px-2 py-2">
+                        <div className="whitespace-nowrap text-xs text-slate-500">{fmtDate(s.start_date)} →</div>
+                        <div className="whitespace-nowrap font-medium text-slate-900">{fmtDate(s.expiry_date)}</div>
+                      </td>
                       <td className="px-2 py-2"><Badge tone={statusTone[st]}>{st}</Badge></td>
                     </tr>
                   );
