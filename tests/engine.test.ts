@@ -84,7 +84,7 @@ test('sale with payment in one step, discount, one-time product', async () => {
   });
   assert.equal(s.total, rs(6000));
   assert.equal(s.subscriptions.length, 1, 'only the subscription product creates a subscription');
-  assert.equal(s.subscriptions[0].expiry_date, '2027-02-05');
+  assert.equal(s.subscriptions[0].expiry_date, '2027-02-04');
   assert.equal((await catalog.getCustomer(ctx, c.id)).balance, 0);
 });
 
@@ -155,7 +155,7 @@ test('renewals: board, renew continues from old expiry, never auto-renewed', asy
   });
   const newSub = renew.subscriptions[0];
   assert.equal(newSub.start_date, '2027-01-24');
-  assert.equal(newSub.expiry_date, '2027-02-24');
+  assert.equal(newSub.expiry_date, '2027-02-23');
   const old = await one<any>(ctx.db, 'SELECT * FROM subscriptions WHERE id = ?', opening.id);
   assert.equal(old.final_status, 'renewed');
   assert.equal(old.renewed_to_id, newSub.id);

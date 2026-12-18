@@ -108,18 +108,10 @@ export function fillTemplate(tpl: string, vars: Record<string, string>): string 
   return tpl.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`);
 }
 
-/** Same rule as the server: months keep the day, clamped to the month's last day (31 Jan + 1 month = 28/29 Feb). */
+/** Same rule as the server: a month is always 30 days, a year 365 days. */
 export function addDuration(start: string, value: number, unit: 'day' | 'month' | 'year'): string {
   const d = new Date(start + 'T00:00:00Z');
-  if (unit === 'day') d.setUTCDate(d.getUTCDate() + value);
-  else {
-    const months = unit === 'month' ? value : value * 12;
-    const day = d.getUTCDate();
-    d.setUTCDate(1);
-    d.setUTCMonth(d.getUTCMonth() + months);
-    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-    d.setUTCDate(Math.min(day, last));
-  }
+  d.setUTCDate(d.getUTCDate() + value * ({ day: 1, month: 30, year: 365 } as const)[unit]);
   return d.toISOString().slice(0, 10);
 }
 

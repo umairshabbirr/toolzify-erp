@@ -1,32 +1,34 @@
 // Warranty-based refunds: the review/approve dialog, the refund history table and the Refunds page.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { IconRefund, IconShield, IconWhatsapp } from '../icons.tsx';
 import { addDuration, api, fmtDate, money, plain, toMinor, waLink } from '../api.ts';
-import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Stat, statusTone, Table, Textarea, useAction, useApi } from '../ui.tsx';
+import { Alert, Badge, Button, Card, Field, HelpTip, Input, Modal, Page, Select, Stat, Table, Textarea, useAction, useApi } from '../ui.tsx';
+import { warrantyQuote } from '../../shared/warranty.ts';
 
 type Method = 'warranty' | 'full' | 'custom';
-
-const METHODS: { key: Method; label: string; hint: string }[] = [
-  { key: 'warranty', label: 'Warranty', hint: 'Worked out from the unused warranty days' },
-  { key: 'full', label: 'Full', hint: 'Everything still refundable for this item' },
-  { key: 'custom', label: 'Custom', hint: 'Any amount you choose' },
+const METHODS: { key: Method; label: string }[] = [
+  { key: 'warranty', label: 'Warranty' },
+  { key: 'full', label: 'Full' },
+  { key: 'custom', label: 'Custom' },
 ];
 
 const minorOrNaN = (s: string) => (s.trim() === '' ? NaN : toMinor(s));
+const todayPk = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function useBusinessAccounts() {
   const accounts = useApi<any[]>('/accounts');
   return (accounts.data ?? []).filter((a) => a.kind === 'money' && a.book === 'business' && a.currency === 'PKR' && !a.archived_at);
 }
 
-/** A small on/off switch in the app's style. */
-function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
+/** Small on/off switch in the app's style. */
+function Toggle({ on, onChange, label, help }: { on: boolean; onChange: (v: boolean) => void; label: string; help?: ReactNode }) {
   return (
-    <div className="flex items-start gap-3 rounded-2xl border border-slate-200/70 p-3">
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-semibold text-slate-900">{label}</div>
-        {hint && <div className="mt-0.5 text-xs text-slate-500">{hint}</div>}
+    <div className="flex items-center gap-3 rounded-2xl border border-slate-200/70 px-3.5 py-2.5">
+      <div className="min-w-0 flex-1 text-sm font-semibold text-slate-900">
+        {label}
+        {help && <HelpTip>{help}</HelpTip>}
       </div>
       <button
         type="button"
@@ -34,7 +36,7 @@ function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: bool
         aria-checked={on}
         aria-label={label}
         onClick={() => onChange(!on)}
-        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition ${on ? 'brand-gradient' : 'bg-slate-300'}`}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? 'brand-gradient' : 'bg-slate-300'}`}
       >
         <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-[#fff] shadow transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
       </button>
@@ -42,30 +44,56 @@ function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: bool
   );
 }
 
-/** Timeline: days used, refundable warranty days left, and days the warranty doesn't cover. */
-export function WarrantyTimeline({ w, start, issue }: { w: any; start: string; issue: string }) {
-  const total = Math.max(w.period_days ?? w.warranty_days, w.warranty_days, w.days_used, 1);
-  const pct = (n: number) => `${Math.max(0, Math.min(100, (n / total) * 100))}%`;
+/** Timeline: days used, refundable days, and days the warranty does not cover, with a marker where it stopped. */
+export function WarrantyTimeline({ w, start, expiry }: { w: any; start: string; expiry?: string | null }) {
+  const total = Math.max(w.period_days ?? 0, w.warranty_days, w.days_used, 1);
+  const pct = (n: number) => Math.max(0, Math.min(100, (n / total) * 100));
   const used = Math.min(w.days_used, total);
   const left = w.warranty_days_left;
-  const uncovered = Math.max(0, total - used - left);
+  const gap = Math.max(0, total - used - left);
   return (
     <div>
-      <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-200/70">
-        <div className="h-full bg-slate-400/80" style={{ width: pct(used) }} title={`${w.days_used} days used`} />
-        <div className="brand-gradient h-full" style={{ width: pct(left) }} title={`${left} warranty days left`} />
-        <div className="h-full" style={{ width: pct(uncovered) }} />
+      <div className="relative pt-6">
+        <div
+          className="absolute top-0 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-[#fff] transition-[left] duration-200 dark:bg-white dark:text-slate-900"
+          style={{ left: `clamp(28px, ${pct(used)}%, calc(100% - 28px))` }}
+        >
+          Day {w.days_used}
+        </div>
+        <div className="flex h-3 w-full overflow-hidden rounded-full ring-1 ring-slate-300/40 dark:ring-white/10">
+          <div className="wt-used h-full transition-[width] duration-200" style={{ width: `${pct(used)}%` }} />
+          <div className="wt-left h-full transition-[width] duration-200" style={{ width: `${pct(left)}%` }} />
+          <div className="wt-gap h-full flex-1" style={{ width: `${pct(gap)}%` }} />
+        </div>
+        <div
+          className="absolute top-[18px] h-[22px] w-0.5 -translate-x-1/2 rounded-full bg-slate-900 transition-[left] duration-200 dark:bg-white"
+          style={{ left: `${pct(used)}%` }}
+        />
       </div>
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500">
-        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-400" /> Used {w.days_used} day{w.days_used === 1 ? '' : 's'} ({fmtDate(start)} → {fmtDate(issue)})</span>
-        <span className="inline-flex items-center gap-1.5"><span className="brand-gradient h-2 w-2 rounded-full" /> {left} warranty day{left === 1 ? '' : 's'} left</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-200 ring-1 ring-slate-300" /> Warranty ends {fmtDate(w.warranty_ends)}</span>
+      <div className="mt-1.5 flex justify-between text-[10px] font-medium text-slate-500">
+        <span>{fmtDate(start)}</span>
+        <span>{expiry ? fmtDate(expiry) : `Day ${total}`}</span>
+      </div>
+      <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
+        {[
+          ['wt-used', w.days_used, 'used'],
+          ['wt-left', left, 'refundable'],
+          ['wt-gap', gap, 'not covered'],
+        ].map(([cls, n, label]) => (
+          <div key={label as string} className="rounded-xl bg-slate-500/[0.06] px-1 py-1.5">
+            <div className="flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-900">
+              <span className={`h-2.5 w-2.5 rounded-full ring-1 ring-slate-400/40 ${cls}`} />
+              {n as number}
+            </div>
+            <div className="text-[10px] text-slate-500">{label as string}</div>
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
-function Row({ label, value, strong, tone }: { label: React.ReactNode; value: React.ReactNode; strong?: boolean; tone?: string }) {
+function Row({ label, value, strong, tone }: { label: ReactNode; value: ReactNode; strong?: boolean; tone?: string }) {
   return (
     <div className={`flex items-baseline justify-between gap-3 ${strong ? 'text-[15px] font-semibold text-slate-900' : 'text-[13px] text-slate-600'}`}>
       <span>{label}</span>
@@ -81,16 +109,16 @@ function Settlement({ amount, outstanding }: { amount: number; outstanding: numb
   const cash = amount - credit;
   return (
     <div className="space-y-1.5 rounded-2xl border border-violet-200/60 bg-violet-500/[0.04] p-3">
-      {credit > 0 && <Row label="Taken off what they still owe" value={money(credit)} />}
-      {cash > 0 && <Row label="Paid back to the customer" value={money(cash)} />}
-      <Row label="Their balance after" value={money(Math.max(0, outstanding - credit))} />
+      {credit > 0 && <Row label={<>Off their balance<HelpTip>They still owed {money(outstanding)}, so this part is cancelled instead of paid back.</HelpTip></>} value={money(credit)} />}
+      {cash > 0 && <Row label="Pay back" value={money(cash)} />}
+      <Row label="Balance after" value={money(Math.max(0, outstanding - credit))} />
     </div>
   );
 }
 
-/** Review a refund for one sale item: live calculation, adjustments, then save for review or approve now. */
+/** Review a refund for one sale item. The calculation runs in the browser, so it updates as you pick a date. */
 export function RefundModal({ open, onClose, sale, itemId, onDone }: { open: boolean; onClose: () => void; sale: any; itemId?: number | null; onDone: () => void }) {
-  const today = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+  const today = todayPk();
   const accounts = useBusinessAccounts();
   const [item, setItem] = useState<string>('');
   const [issue, setIssue] = useState(today);
@@ -102,8 +130,8 @@ export function RefundModal({ open, onClose, sale, itemId, onDone }: { open: boo
   const [refundDate, setRefundDate] = useState(today);
   const [ref, setRef] = useState('');
   const [endSub, setEndSub] = useState(true);
-  const [q, setQ] = useState<any>(null);
-  const [qErr, setQErr] = useState<string | null>(null);
+  const [ctx, setCtx] = useState<any>(null); // the item's facts, fetched once per item
+  const [ctxErr, setCtxErr] = useState<string | null>(null);
   const a = useAction();
 
   useEffect(() => {
@@ -124,44 +152,42 @@ export function RefundModal({ open, onClose, sale, itemId, onDone }: { open: boo
     if (!accountId && accounts.length) setAccountId(String((accounts.find((x) => /easypaisa/i.test(x.name)) ?? accounts[0]).id));
   }, [accounts.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Live quote as the item or date changes.
   useEffect(() => {
-    if (!open || !item || !/^\d{4}-\d{2}-\d{2}$/.test(issue)) return;
+    if (!open || !item) return;
     let live = true;
-    const t = setTimeout(() => {
-      api('/refunds/quote', { body: { sale_item_id: Number(item), issue_date: issue } })
-        .then((r) => {
-          if (!live) return;
-          setQ(r);
-          setQErr(null);
-        })
-        .catch((e) => live && setQErr(e.message));
-    }, 150);
+    setCtx(null);
+    api('/refunds/quote', { body: { sale_item_id: Number(item), issue_date: today } })
+      .then((r) => {
+        if (!live) return;
+        setCtx(r);
+        setCtxErr(null);
+        setMethod(r.warranty_days ? 'warranty' : 'custom');
+      })
+      .catch((e) => live && setCtxErr(e.message));
     return () => {
       live = false;
-      clearTimeout(t);
     };
-  }, [open, item, issue]);
+  }, [open, item]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Default method follows whether the item has a warranty.
-  useEffect(() => {
-    if (q && !q.warranty && method === 'warranty') setMethod('custom');
-    if (q?.warranty && method === 'custom' && !amount) setMethod('warranty');
-  }, [q?.sale_item_id, !!q?.warranty]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const w = q?.warranty;
-  const calculated = method === 'warranty' ? w?.amount ?? 0 : method === 'full' ? q?.refundable ?? 0 : w?.amount ?? 0;
-  const typed = minorOrNaN(amount);
-  const final = method === 'full' ? q?.refundable ?? 0 : amount.trim() === '' ? (method === 'warranty' ? calculated : NaN) : typed;
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(issue);
+  const w = useMemo(
+    () =>
+      ctx?.warranty_days && validDate
+        ? warrantyQuote({ price: ctx.price, start: ctx.start_date, expiry: ctx.expiry_date, warrantyDays: ctx.warranty_days, issueDate: issue, basis: ctx.basis, cap: ctx.refundable })
+        : null,
+    [ctx, issue, validDate],
+  );
+  const calculated = method === 'full' ? ctx?.refundable ?? 0 : w?.amount ?? 0;
+  const final = method === 'full' ? ctx?.refundable ?? 0 : amount.trim() === '' ? (method === 'warranty' ? calculated : NaN) : minorOrNaN(amount);
   const adjusted = method === 'warranty' && !isNaN(final) && final !== calculated;
-  const cashNeeded = q && final > 0 ? final - Math.min(final, Math.max(0, q.outstanding)) : 0;
-  const subOpen = q?.subscription && !q.subscription.final_status;
+  const cashNeeded = ctx && final > 0 ? final - Math.min(final, Math.max(0, ctx.outstanding)) : 0;
+  const subOpen = ctx?.subscription && !ctx.subscription.final_status;
 
   const submit = (approve: boolean) =>
     a.run(async () => {
-      if (!reason.trim()) throw new Error('Say what went wrong (for example: account logged out)');
+      if (!reason.trim()) throw new Error('Add a reason');
       if (isNaN(final) || final <= 0) throw new Error('Enter the refund amount');
-      if (adjusted && !note.trim()) throw new Error('Say why the amount differs from the calculated refund');
+      if (adjusted && !note.trim()) throw new Error('Add a reason for changing the amount');
       await api('/refunds', {
         body: {
           sale_item_id: Number(item),
@@ -187,115 +213,125 @@ export function RefundModal({ open, onClose, sale, itemId, onDone }: { open: boo
       onClose={onClose}
       size="lg"
       icon={<IconRefund />}
-      title={`Refund from ${sale.number}`}
-      description={`${sale.customer.code} ${sale.customer.name}. Nothing is posted until you approve it.`}
+      title={`Refund · ${sale.number}`}
+      description={`${sale.customer.code} ${sale.customer.name}`}
       footer={
         <>
           <Button kind="secondary" onClick={onClose}>Cancel</Button>
-          <Button kind="secondary" disabled={a.busy || !q} onClick={() => submit(false)}>Save for review</Button>
-          <Button disabled={a.busy || !q} onClick={() => submit(true)}>{a.busy ? 'Saving…' : `Approve & refund${final > 0 ? ` ${money(final)}` : ''}`}</Button>
+          <Button kind="secondary" disabled={a.busy || !ctx} onClick={() => submit(false)} title="Keep it pending. No money moves until you approve.">Save as pending</Button>
+          <Button disabled={a.busy || !ctx} onClick={() => submit(true)}>{a.busy ? 'Saving…' : `Approve${final > 0 ? ` ${money(final)}` : ''}`}</Button>
         </>
       }
     >
-      <Alert>{a.error ?? qErr}</Alert>
-      {q?.has_pending && <Alert tone="info">This item already has a refund waiting for review. Approve or reject it first.</Alert>}
-      <div className="grid gap-4 md:grid-cols-5">
-        <div className="space-y-3 md:col-span-3">
+      <Alert>{a.error ?? ctxErr}</Alert>
+      {ctx?.has_pending && <Alert tone="info">This item already has a pending refund.</Alert>}
+      <div className="grid gap-5 md:grid-cols-5">
+        <div className="space-y-3.5 md:col-span-3">
           {sale.items.length > 1 && (
             <Field label="Item">
               <Select value={item} onChange={(e) => setItem(e.target.value)}>
                 {sale.items.map((it: any) => (
-                  <option key={it.id} value={it.id}>{it.description} · {money(it.line_total)}</option>
+                  <option key={it.id} value={it.id}>{it.description}{it.account_code ? ` · ${it.account_code}` : ''} · {money(it.line_total)}</option>
                 ))}
               </Select>
             </Field>
           )}
-          <Field label="Stopped working on" hint={q ? `Warranty counts from ${fmtDate(q.start_date)}` : undefined}>
-            <Input type="date" value={issue} onChange={(e) => setIssue(e.target.value)} />
+          <Field label="Stopped on" help={ctx ? `The day it stopped working. Warranty counts from ${fmtDate(ctx.start_date)}.` : 'The day it stopped working.'}>
+            <Input type="date" value={issue} max={today} onChange={(e) => setIssue(e.target.value)} />
           </Field>
           <div>
-            <span className="mb-1.5 block text-xs font-semibold text-slate-600">Refund type</span>
+            <span className="mb-1.5 block text-xs font-semibold text-slate-600">
+              Type
+              <HelpTip>
+                <b>Warranty</b>: worked out from the unused warranty days.<br />
+                <b>Full</b>: everything still refundable.<br />
+                <b>Custom</b>: any amount you choose.
+              </HelpTip>
+            </span>
             <div className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-500/[0.07] p-1">
               {METHODS.map((m) => {
-                const disabled = m.key === 'warranty' && q && !q.warranty;
+                const disabled = m.key === 'warranty' && ctx && !ctx.warranty_days;
                 return (
                   <button
                     key={m.key}
                     type="button"
                     disabled={!!disabled}
-                    title={disabled ? 'This item has no warranty' : m.hint}
+                    title={disabled ? 'No warranty on this item' : undefined}
                     onClick={() => { setMethod(m.key); setAmount(''); }}
-                    className={`rounded-xl px-2 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${method === m.key ? 'bg-white text-violet-700 shadow-sm dark:bg-white/10' : 'text-slate-600 hover:text-slate-900'}`}
+                    className={`h-8 rounded-xl text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${method === m.key ? 'seg-on shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
                   >
                     {m.label}
                   </button>
                 );
               })}
             </div>
-            <p className="mt-1 text-[11px] text-slate-500">{METHODS.find((m) => m.key === method)!.hint}</p>
           </div>
           {method !== 'full' && (
-            <Field label={method === 'warranty' ? 'Refund amount (Rs), change it if needed' : 'Refund amount (Rs)'}>
-              <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={method === 'warranty' ? plain(calculated) : q ? `Up to ${plain(q.refundable)}` : ''} />
+            <Field label="Amount (Rs)" help={method === 'warranty' ? 'Leave blank to use the calculated amount.' : undefined}>
+              <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={method === 'warranty' ? plain(calculated) : ctx ? `Up to ${plain(ctx.refundable)}` : ''} />
             </Field>
           )}
-          {(adjusted || method === 'custom') && (
-            <Field label={adjusted ? 'Why is it different?' : 'Note (optional)'}>
-              <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={adjusted ? 'e.g. Goodwill for a loyal customer' : ''} />
+          {adjusted && (
+            <Field label="Why change it?">
+              <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Goodwill" />
             </Field>
           )}
-          <Field label="What went wrong">
-            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Account logged out and the supplier could not restore it" />
+          <Field label="Reason">
+            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Account logged out" />
           </Field>
           {subOpen && (
-            <Toggle on={endSub} onChange={setEndSub} label="End the subscription" hint="Marks it refunded, frees its account slot and takes it off the renewal board." />
+            <Toggle on={endSub} onChange={setEndSub} label="End subscription" help="Marks it refunded, frees its account slot and removes it from renewals." />
           )}
         </div>
 
         <div className="space-y-3 md:col-span-2">
           <div className="rounded-3xl border border-slate-200/70 bg-white/40 p-4 dark:bg-white/[0.03]">
-            <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-800">
-              <IconShield className="text-violet-600" /> Calculation
-            </div>
-            {!q ? (
-              <div className="skeleton h-28 rounded-2xl" />
+            {!ctx ? (
+              <div className="skeleton h-40 rounded-2xl" />
             ) : (
-              <div className="space-y-2">
-                <Row label="Paid for this item" value={money(q.price)} />
-                {w && (
-                  <>
-                    {w.period_days ? <Row label="Subscription" value={`${w.period_days} days`} /> : null}
-                    <Row label="Warranty" value={`${w.warranty_days} days`} />
-                    <Row label="Days used" value={w.days_used} />
-                    <Row label="Warranty days left" value={w.warranty_days_left} tone={w.eligible ? 'text-violet-700 font-semibold' : 'text-rose-700 font-semibold'} />
-                    <div className="py-1"><WarrantyTimeline w={w} start={q.start_date} issue={q.issue_date} /></div>
-                    <div className="rounded-xl bg-slate-500/[0.06] px-3 py-2 text-[12px] text-slate-600">
-                      {money(q.price)} ÷ {w.divisor} {w.basis === 'subscription' ? 'subscription' : 'warranty'} days × {w.warranty_days_left} = <b className="text-slate-900">{money(w.amount)}</b>
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-500">Refund</div>
+                    <div className={`font-display text-[28px] font-semibold leading-tight tracking-tight tabular-nums ${adjusted ? 'text-amber-600' : 'text-violet-700 dark:text-violet-300'}`}>
+                      {isNaN(final) ? '—' : money(final)}
                     </div>
-                    {!w.eligible && <p className="text-xs text-rose-700">The warranty ended on {fmtDate(w.warranty_ends)}. Nothing is due under the warranty, but you can still give a custom refund.</p>}
-                  </>
-                )}
-                {!w && <p className="text-xs text-slate-500">No warranty on this item. Set one on the product or on the sale to have it worked out for you.</p>}
-                {q.already_refunded > 0 && <Row label="Already refunded" value={`−${money(q.already_refunded)}`} />}
-                <div className="border-t border-slate-200/70 pt-2">
-                  <Row strong label="Refund" value={isNaN(final) ? '—' : money(final)} tone={adjusted ? 'text-amber-700' : 'text-violet-700'} />
-                  {adjusted && <p className="mt-0.5 text-right text-[11px] text-amber-700">Calculated {money(calculated)}</p>}
+                    {adjusted && <div className="text-[11px] text-slate-500">Calculated {money(calculated)}</div>}
+                  </div>
+                  {w && (
+                    <span className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${w.eligible ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/10 text-rose-700 dark:text-rose-300'}`}>
+                      <IconShield size={12} /> {w.eligible ? 'In warranty' : 'Warranty over'}
+                    </span>
+                  )}
                 </div>
-              </div>
+                {w ? (
+                  <>
+                    <div className="mt-3"><WarrantyTimeline w={w} start={ctx.start_date} expiry={ctx.expiry_date} /></div>
+                    <div className="mt-3 flex items-center justify-between rounded-xl bg-slate-500/[0.06] px-3 py-2 text-[12px] text-slate-600 tabular-nums">
+                      <span>{money(ctx.price)} ÷ {w.divisor} × {w.warranty_days_left}</span>
+                      <HelpTip>
+                        Price ÷ {w.basis === 'subscription' ? `${w.divisor} subscription days` : `${w.divisor} warranty days`} × days left in the {w.warranty_days}-day warranty, rounded to the rupee.
+                        {!w.eligible && <> The warranty ended on {fmtDate(w.warranty_ends)}.</>}
+                      </HelpTip>
+                    </div>
+                  </>
+                ) : (
+                  <p className="mt-2 text-xs text-slate-500">No warranty on this item.</p>
+                )}
+                {ctx.already_refunded > 0 && <div className="mt-2"><Row label="Refunded before" value={`−${money(ctx.already_refunded)}`} /></div>}
+              </>
             )}
           </div>
-          {q && <Settlement amount={final} outstanding={q.outstanding} />}
+          {ctx && <Settlement amount={final} outstanding={ctx.outstanding} />}
           {cashNeeded > 0 && (
-            <div className="grid gap-3">
-              <Field label="Paid back from">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Pay from" className="col-span-2">
                 <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
                   {accounts.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </Select>
               </Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Refund date"><Input type="date" value={refundDate} onChange={(e) => setRefundDate(e.target.value)} /></Field>
-                <Field label="Reference"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Transaction ID" /></Field>
-              </div>
+              <Field label="Date"><Input type="date" value={refundDate} onChange={(e) => setRefundDate(e.target.value)} /></Field>
+              <Field label="Reference"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Txn ID" /></Field>
             </div>
           )}
         </div>
@@ -304,9 +340,9 @@ export function RefundModal({ open, onClose, sale, itemId, onDone }: { open: boo
   );
 }
 
-/** Approve a pending refund (the amount can still be adjusted, with a note). */
+/** Approve a pending refund (the amount can still be changed, with a reason). */
 export function ApproveRefundModal({ refund, onClose, onDone }: { refund: any | null; onClose: () => void; onDone: () => void }) {
-  const today = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+  const today = todayPk();
   const accounts = useBusinessAccounts();
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -348,7 +384,7 @@ export function ApproveRefundModal({ refund, onClose, onDone }: { refund: any | 
             onClick={() =>
               a.run(async () => {
                 if (isNaN(final) || final <= 0) throw new Error('Enter the refund amount');
-                if (adjusted && !note.trim()) throw new Error('Say why the amount differs from the calculated refund');
+                if (adjusted && !note.trim()) throw new Error('Add a reason for changing the amount');
                 await api(`/refunds/${refund.id}/approve`, {
                   body: { amount: final, adjustment_note: note || undefined, account_id: cash > 0 ? Number(accountId) : undefined, refund_date: refundDate, method_note: ref || undefined, end_subscription: endSub },
                 });
@@ -365,26 +401,24 @@ export function ApproveRefundModal({ refund, onClose, onDone }: { refund: any | 
       <Alert>{a.error}</Alert>
       <div className="space-y-3">
         <RefundCalcLine r={refund} />
-        <Field label="Refund amount (Rs)" hint={refund.calculated_amount ? `Calculated ${money(refund.calculated_amount)}` : undefined}>
+        <Field label="Amount (Rs)" hint={refund.calculated_amount ? `Calculated ${money(refund.calculated_amount)}` : undefined}>
           <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </Field>
-        {adjusted && (
-          <Field label="Why is it different?"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-        )}
+        {adjusted && <Field label="Why change it?"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>}
         {q && <Settlement amount={final} outstanding={q.outstanding} />}
         <div className="grid grid-cols-2 gap-3">
           {cash > 0 && (
-            <Field label="Paid back from" className="col-span-2">
+            <Field label="Pay from" className="col-span-2">
               <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
                 {accounts.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </Select>
             </Field>
           )}
-          <Field label="Refund date"><Input type="date" value={refundDate} onChange={(e) => setRefundDate(e.target.value)} /></Field>
-          {cash > 0 && <Field label="Reference"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Transaction ID" /></Field>}
+          <Field label="Date"><Input type="date" value={refundDate} onChange={(e) => setRefundDate(e.target.value)} /></Field>
+          {cash > 0 && <Field label="Reference"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Txn ID" /></Field>}
         </div>
         {refund.subscription_id && q?.subscription && !q.subscription.final_status && (
-          <Toggle on={endSub} onChange={setEndSub} label="End the subscription" hint="Marks it refunded and frees its account slot." />
+          <Toggle on={endSub} onChange={setEndSub} label="End subscription" help="Marks it refunded and frees its account slot." />
         )}
       </div>
     </Modal>
@@ -393,12 +427,12 @@ export function ApproveRefundModal({ refund, onClose, onDone }: { refund: any | 
 
 function RefundCalcLine({ r }: { r: any }) {
   if (r.method !== 'warranty' || r.warranty_days == null) {
-    return <p className="text-xs text-slate-500">{r.method === 'full' ? 'Full refund' : 'Custom refund'} of an item that cost {money(r.item_price)}.</p>;
+    return <p className="text-xs text-slate-500">{r.method === 'full' ? 'Full refund' : 'Custom refund'} · item cost {money(r.item_price)}</p>;
   }
   const divisor = r.basis === 'subscription' ? r.period_days : r.warranty_days;
   return (
     <p className="rounded-xl bg-slate-500/[0.06] px-3 py-2 text-xs text-slate-600">
-      Stopped {fmtDate(r.issue_date)} after {r.days_used} day{r.days_used === 1 ? '' : 's'}; {r.warranty_days_left} of {r.warranty_days} warranty days left.{' '}
+      Stopped {fmtDate(r.issue_date)} · {plural(r.days_used, 'day')} used · {r.warranty_days_left} of {r.warranty_days} left ·{' '}
       {money(r.item_price)} ÷ {divisor} × {r.warranty_days_left} = <b>{money(r.calculated_amount)}</b>
     </p>
   );
@@ -478,7 +512,7 @@ export function RefundsTable({ rows, onChanged, showCustomer, empty }: { rows: a
               <div className="truncate text-slate-700" title={r.reason}>{r.reason}</div>
               <div className="text-slate-500">
                 {r.method === 'warranty' && r.warranty_days != null
-                  ? `${r.warranty_days_left} of ${r.warranty_days} warranty days left`
+                  ? `${r.warranty_days_left}/${r.warranty_days} warranty days left`
                   : r.method === 'full' ? 'Full refund' : 'Custom'}
                 {r.adjustment_note && <span className="text-amber-700"> · adjusted: {r.adjustment_note}</span>}
               </div>
@@ -537,13 +571,13 @@ export default function Refunds() {
   const s = list.data?.summary;
   const rows = useMemo(() => list.data?.refunds ?? [], [list.data]);
   return (
-    <Page title="Refunds" icon={<IconRefund />} accent="rose" subtitle="Warranty claims, approvals and every refund given">
+    <Page title="Refunds" icon={<IconRefund />} accent="rose" subtitle="Claims, approvals and history">
       <Alert>{list.error}</Alert>
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Waiting for review" value={s ? s.pending_count : '—'} hint={s?.pending_amount ? `${money(s.pending_amount)} claimed` : 'Nothing pending'} tone={s?.pending_count ? 'warn' : 'default'} />
+        <Stat label="Pending" value={s ? s.pending_count : '—'} hint={s?.pending_amount ? money(s.pending_amount) : undefined} tone={s?.pending_count ? 'warn' : 'default'} />
         <Stat label="Refunded this month" value={s ? money(s.this_month) : '—'} />
-        <Stat label="Paid back (all time)" value={s ? money(s.paid_back) : '—'} hint="Money that left your accounts" />
-        <Stat label="Taken off balances" value={s ? money(s.credited) : '—'} hint="Owed amounts cancelled" />
+        <Stat label="Paid back" value={s ? money(s.paid_back) : '—'} hint="All time" />
+        <Stat label="Off balances" value={s ? money(s.credited) : '—'} hint="All time" />
       </div>
       <div className="mb-3 flex flex-wrap gap-2">
         {['', 'pending', 'approved', 'rejected', 'voided'].map((x) => (

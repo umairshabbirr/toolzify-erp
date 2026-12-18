@@ -270,14 +270,14 @@ function Settings() {
           <Textarea rows={4} value={v.reminder_template ?? ''} onChange={set('reminder_template')} />
         </Field>
         <Field
-          label="Warranty refunds are worked out"
-          hint={(v.refund_basis ?? 'subscription') === 'warranty'
-            ? 'Rs 1,000 for 30 days, 25-day warranty, stopped after 10 days: 1,000 ÷ 25 × 15 = Rs 600'
-            : 'Rs 1,000 for 30 days, 25-day warranty, stopped after 10 days: 1,000 ÷ 30 × 15 = Rs 500'}
+          label="Refund per day"
+          help={(v.refund_basis ?? 'subscription') === 'warranty'
+            ? 'Rs 1,000 for 30 days, 25-day warranty, stopped on day 10: 1,000 ÷ 25 × 15 = Rs 600'
+            : 'Rs 1,000 for 30 days, 25-day warranty, stopped on day 10: 1,000 ÷ 30 × 15 = Rs 500'}
         >
           <Select value={v.refund_basis ?? 'subscription'} onChange={set('refund_basis')}>
-            <option value="subscription">Per subscription day (price ÷ subscription days)</option>
-            <option value="warranty">Per warranty day (price ÷ warranty days)</option>
+            <option value="subscription">Price ÷ subscription days</option>
+            <option value="warranty">Price ÷ warranty days</option>
           </Select>
         </Field>
         <div className="flex justify-end">

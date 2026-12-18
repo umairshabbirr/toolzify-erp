@@ -118,10 +118,72 @@ export function Button({ kind = 'primary', className = '', ...props }: React.But
   return <button className={`inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-4 py-2 text-sm font-semibold transition duration-200 active:scale-[0.98] disabled:cursor-not-allowed ${kinds[kind]} ${className}`} {...props} />;
 }
 
-export function Field({ label, children, hint, className = '' }: { label: string; children: ReactNode; hint?: ReactNode; className?: string }) {
+/**
+ * Small (?) icon with a short explanation. Opens on hover, focus or tap; rendered into <body> with fixed
+ * positioning so scrolling dialogs can't clip it.
+ */
+export function HelpTip({ children, label = 'More info' }: { children: ReactNode; label?: string }) {
+  const [pos, setPos] = useState<{ x: number; y: number; below: boolean } | null>(null);
+  const [pinned, setPinned] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const show = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const below = r.top < 140;
+    setPos({ x: Math.min(Math.max(r.left + r.width / 2, 132), window.innerWidth - 132), y: below ? r.bottom + 8 : r.top - 8, below });
+  };
+  const hide = () => !pinned && setPos(null);
+  useEffect(() => {
+    if (!pinned) return;
+    const off = (e: Event) => {
+      if (ref.current && e.target instanceof Node && ref.current.contains(e.target)) return;
+      setPinned(false);
+      setPos(null);
+    };
+    window.addEventListener('pointerdown', off);
+    window.addEventListener('scroll', off, true);
+    return () => {
+      window.removeEventListener('pointerdown', off);
+      window.removeEventListener('scroll', off, true);
+    };
+  }, [pinned]);
+  return (
+    <span
+      ref={ref}
+      role="button"
+      tabIndex={0}
+      aria-label={label}
+      className="ml-1 inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-slate-400/15 align-[-2px] text-[10px] font-bold leading-none text-slate-500 transition hover:bg-violet-500/15 hover:text-violet-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/40"
+      onMouseEnter={show}
+      onMouseLeave={hide}
+      onFocus={show}
+      onBlur={hide}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (pinned) { setPinned(false); setPos(null); } else { show(); setPinned(true); }
+      }}
+    >
+      ?
+      {pos &&
+        createPortal(
+          <span
+            role="tooltip"
+            className="tooltip pointer-events-none fixed z-[200] w-max max-w-[240px] rounded-xl px-3 py-2 text-left text-[12px] font-medium leading-snug"
+            style={{ left: pos.x, top: pos.y, transform: `translate(-50%, ${pos.below ? '0' : '-100%'})` }}
+          >
+            {children}
+          </span>,
+          document.body,
+        )}
+    </span>
+  );
+}
+
+export function Field({ label, children, hint, help, className = '' }: { label: string; children: ReactNode; hint?: ReactNode; help?: ReactNode; className?: string }) {
   return (
     <label className={`block ${className}`}>
-      <span className="mb-1.5 block text-xs font-semibold text-slate-600">{label}</span>
+      <span className="mb-1.5 block text-xs font-semibold text-slate-600">{label}{help && <HelpTip>{help}</HelpTip>}</span>
       {children}
       {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
     </label>
