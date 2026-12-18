@@ -13,7 +13,11 @@ export async function listCustomers(ctx: Ctx, q?: string, opts: { owing?: boolea
   return all(
     ctx.db,
     `SELECT c.*, ${BALANCE_SQL} AS balance,
-            (SELECT COUNT(*) FROM subscriptions s WHERE s.customer_id = c.id AND s.final_status IS NULL AND s.expiry_date >= ?) AS active_subs
+            (SELECT COUNT(*) FROM subscriptions s WHERE s.customer_id = c.id AND s.final_status IS NULL AND s.expiry_date >= ?) AS active_subs,
+            -- Lifetime sales (not voided; opening balances carried in are not sales).
+            (SELECT COALESCE(SUM(total), 0) FROM sales x WHERE x.customer_id = c.id AND x.voided_at IS NULL AND x.is_opening = 0) AS total_sales,
+            (SELECT COUNT(*) FROM sales x WHERE x.customer_id = c.id AND x.voided_at IS NULL AND x.is_opening = 0) AS sales_count,
+            (SELECT MAX(date) FROM sales x WHERE x.customer_id = c.id AND x.voided_at IS NULL AND x.is_opening = 0) AS last_sale
        FROM customers c
       WHERE c.archived_at IS NULL
         ${like ? 'AND (c.name LIKE ? OR c.code LIKE ? OR c.phone LIKE ? OR c.whatsapp LIKE ? OR c.email LIKE ?)' : ''}

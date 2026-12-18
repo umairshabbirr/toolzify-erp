@@ -1,6 +1,7 @@
-import { IconVault, IconArrowLeft, IconCaretRight, IconCheckCircle, IconCustomers, IconPlus, IconSearch, IconWhatsapp, IconFileCsv, IconInfo, IconSparkle, IconUpload, IconWarning } from '../icons.tsx';
+import { IconVault, IconArrowLeft, IconColumns, IconDownload, IconFunnel, IconSortAscending, IconCaretRight, IconCheckCircle, IconCustomers, IconPlus, IconSearch, IconWhatsapp, IconFileCsv, IconInfo, IconSparkle, IconUpload, IconWarning } from '../icons.tsx';
 import { TxList, paymentItem, saleItem } from '../TxList.tsx';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, fmtDate, money, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Skeleton, Stat, statusTone, Table, Textarea, useAction, useApi } from '../ui.tsx';
@@ -25,46 +26,176 @@ function Avatar({ c }: { c: any }) {
   return <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-[13px] font-bold ring-1 ${tone}`}>{initials(c.name)}</span>;
 }
 
-type Filter = 'all' | 'subs' | 'owing';
-type Sort = 'id' | 'name' | 'owing';
-const PAGE = 60;
+type SortKey = 'code' | 'name' | 'sales' | 'balance' | 'since';
+type Filters = { subs: 'all' | 'active' | 'none'; pay: 'all' | 'owes' | 'settled'; wa: 'all' | 'yes' | 'no'; status: 'all' | 'active' | 'inactive' | 'blocked' };
+const NO_FILTERS: Filters = { subs: 'all', pay: 'all', wa: 'all', status: 'all' };
+// Optional columns (Customer is always shown). Saved in this browser.
+const COLS = [
+  ['code', 'Customer ID'],
+  ['whatsapp', 'WhatsApp'],
+  ['subs', 'Subscriptions'],
+  ['sales', 'Total sales'],
+  ['balance', 'Balance'],
+  ['since', 'Customer since'],
+] as const;
+type Col = (typeof COLS)[number][0];
+const DEFAULT_COLS: Col[] = ['code', 'whatsapp', 'subs', 'sales', 'balance'];
+const codeNum = (c: any) => Number(String(c.code).replace(/\D/g, '')) || 0;
+
+function loadCols(): Col[] {
+  try {
+    const v = JSON.parse(localStorage.getItem('tz-customer-cols') ?? 'null');
+    if (Array.isArray(v)) return v.filter((k) => COLS.some(([c]) => c === k));
+  } catch { /* ignore */ }
+  return DEFAULT_COLS;
+}
+
+/** A small glass dropdown that closes on outside click or Escape. */
+function Popover({ button, children, align = 'left' }: { button: (open: boolean, toggle: () => void) => React.ReactNode; children: React.ReactNode; align?: 'left' | 'right' }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', off);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', off); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      {button(open, () => setOpen(!open))}
+      {open && <div className={`picker-panel absolute top-full z-30 mt-2 w-64 rounded-2xl p-3 ${align === 'right' ? 'right-0' : 'left-0'}`}>{children}</div>}
+    </div>
+  );
+}
+
+const toolBtn = (on = false) =>
+  `inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-2xl border px-3.5 text-[13px] font-semibold transition ${
+    on ? 'border-violet-300 bg-violet-500/10 text-violet-700' : 'border-slate-200/70 bg-white/60 text-slate-700 hover:border-slate-300 hover:bg-white'
+  }`;
+
+function Seg<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div>
+      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</div>
+      <div className="flex gap-1 rounded-xl bg-slate-500/[0.07] p-1">
+        {options.map(([k, l]) => (
+          <button key={k} type="button" onClick={() => onChange(k)} className={`flex-1 rounded-lg px-2 py-1 text-xs font-semibold transition ${value === k ? 'seg-on shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{l}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SubsBadge({ n }: { n: number }) {
+  return n > 0 ? (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-500/15">
+      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> {n} active
+    </span>
+  ) : (
+    <span className="inline-flex items-center rounded-full bg-slate-500/[0.08] px-2.5 py-0.5 text-xs font-medium text-slate-500">None</span>
+  );
+}
+
+function BalanceCell({ c }: { c: any }) {
+  if (c.balance > 0)
+    return (
+      <span className="inline-flex flex-col items-end gap-0.5">
+        <span className="font-display text-[14.5px] font-semibold tabular-nums text-rose-600">{money(c.balance)}</span>
+        <span className="rounded-full bg-rose-500/10 px-2 py-px text-[10.5px] font-semibold text-rose-600 ring-1 ring-rose-500/15">Owes</span>
+      </span>
+    );
+  if (c.balance < 0)
+    return (
+      <span className="inline-flex flex-col items-end gap-0.5">
+        <span className="font-display text-[14.5px] font-semibold tabular-nums text-sky-700">{money(-c.balance)}</span>
+        <span className="rounded-full bg-sky-500/10 px-2 py-px text-[10.5px] font-semibold text-sky-700 ring-1 ring-sky-500/15">Credit</span>
+      </span>
+    );
+  return <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-500/15">Paid</span>;
+}
+
+function csvCell(v: unknown) {
+  const s = v === null || v === undefined ? '' : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
 
 export function CustomersList() {
   const [params] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
   useEffect(() => setQ(params.get('q') ?? ''), [params]);
-  const [filter, setFilter] = useState<Filter>('all');
-  const [sort, setSort] = useState<Sort>('id');
-  const [shown, setShown] = useState(PAGE);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'code', dir: -1 });
+  const [cols, setCols] = useState<Col[]>(loadCols);
+  const [perPage, setPerPage] = useState(25);
+  const [page, setPage] = useState(1);
+  const [panel, setPanel] = useState<any>(null);
   // Load the whole list once and filter in the browser, so results change instantly as you type.
   const list = useApi<any[]>('/customers');
   const [open, setOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const all = list.data ?? [];
   const query = q.trim().toLowerCase();
+  const show = (k: Col) => cols.includes(k);
+  useEffect(() => localStorage.setItem('tz-customer-cols', JSON.stringify(cols)), [cols]);
 
-  const counts = useMemo(
-    () => ({ all: all.length, subs: all.filter((c) => c.active_subs > 0).length, owing: all.filter((c) => c.balance > 0).length, owed: all.reduce((t, c) => t + Math.max(0, c.balance), 0) }),
-    [all],
-  );
+  const counts = useMemo(() => ({ all: all.length, owing: all.filter((c) => c.balance > 0).length, owed: all.reduce((t, c) => t + Math.max(0, c.balance), 0) }), [all]);
+  const activeFilters = (Object.keys(filters) as (keyof Filters)[]).filter((k) => filters[k] !== 'all').length;
   const rows = useMemo(() => {
-    let r = all.filter((c) => (filter === 'subs' ? c.active_subs > 0 : filter === 'owing' ? c.balance > 0 : true));
+    const f = filters;
+    let r = all.filter(
+      (c) =>
+        (f.subs === 'all' || (f.subs === 'active' ? c.active_subs > 0 : c.active_subs === 0)) &&
+        (f.pay === 'all' || (f.pay === 'owes' ? c.balance > 0 : c.balance <= 0)) &&
+        (f.wa === 'all' || (f.wa === 'yes' ? !!(c.whatsapp ?? c.phone) : !(c.whatsapp ?? c.phone))) &&
+        (f.status === 'all' || c.status === f.status),
+    );
     if (query) {
       const scored = r.map((c) => ({ c, s: score(c, query) })).filter((x) => x.s !== null);
       return scored.sort((a, b) => a.s! - b.s! || a.c.name.localeCompare(b.c.name)).map((x) => x.c);
     }
-    r = [...r];
-    if (sort === 'name') r.sort((a, b) => a.name.localeCompare(b.name));
-    if (sort === 'owing') r.sort((a, b) => b.balance - a.balance);
+    const val = (c: any): number | string =>
+      sort.key === 'name' ? c.name.toLowerCase() : sort.key === 'sales' ? c.total_sales ?? 0 : sort.key === 'balance' ? c.balance : sort.key === 'since' ? c.created_at ?? '' : codeNum(c);
+    r = [...r].sort((a, b) => {
+      const x = val(a), y = val(b);
+      return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || b.id - a.id;
+    });
     return r;
-  }, [all, filter, sort, query]);
-  useEffect(() => setShown(PAGE), [filter, sort, query]);
+  }, [all, filters, sort, query]);
+  useEffect(() => setPage(1), [filters, sort, query, perPage]);
+  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  const pageRows = rows.slice((page - 1) * perPage, page * perPage);
 
-  const chips: { k: Filter; label: string; n: number }[] = [
-    { k: 'all', label: 'All', n: counts.all },
-    { k: 'subs', label: 'Active subs', n: counts.subs },
-    { k: 'owing', label: 'Owing', n: counts.owing },
-  ];
+  const sortBy = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: key === 'name' ? 1 : -1 }));
+  const SortHead = ({ k, children, right }: { k: SortKey; children: React.ReactNode; right?: boolean }) => (
+    <th className={`px-3 py-3 ${right ? 'text-right' : 'text-left'}`}>
+      <button type="button" onClick={() => sortBy(k)} disabled={!!query} className={`inline-flex items-center gap-1 uppercase tracking-wider transition hover:text-slate-800 disabled:hover:text-inherit ${sort.key === k && !query ? 'text-violet-700' : ''}`}>
+        {children}
+        <svg width="10" height="12" viewBox="0 0 10 14" className="opacity-70" aria-hidden><path d="M5 1 9 5H1z" fill={sort.key === k && sort.dir === 1 && !query ? 'currentColor' : 'currentColor'} opacity={sort.key === k && sort.dir === 1 && !query ? 1 : 0.35} /><path d="M5 13 1 9h8z" fill="currentColor" opacity={sort.key === k && sort.dir === -1 && !query ? 1 : 0.35} /></svg>
+      </button>
+    </th>
+  );
+
+  const exportCsv = () => {
+    const head = ['Customer', ...COLS.filter(([k]) => show(k)).map(([, l]) => l), 'Phone', 'Email', 'Status'];
+    const lines = rows.map((c) => [
+      c.name,
+      ...COLS.filter(([k]) => show(k)).map(([k]) =>
+        k === 'code' ? c.code : k === 'whatsapp' ? c.whatsapp ?? '' : k === 'subs' ? c.active_subs : k === 'sales' ? (c.total_sales ?? 0) / 100 : k === 'balance' ? c.balance / 100 : (c.created_at ?? '').slice(0, 10),
+      ),
+      c.phone ?? '',
+      c.email ?? '',
+      c.status,
+    ]);
+    const csv = [head, ...lines].map((l) => l.map(csvCell).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `toolzify-customers-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <Page
@@ -72,132 +203,337 @@ export function CustomersList() {
       subtitle={list.data ? `${counts.all} customers${counts.owing ? ` · ${counts.owing} owe ${money(counts.owed)}` : ''}` : undefined}
       icon={<IconCustomers />}
       accent="sky"
-      actions={<><Button kind="secondary" onClick={() => setImporting(true)}><IconUpload /> Import</Button><Button onClick={() => setOpen(true)}><IconPlus weight="bold" /> New customer</Button></>}
+      actions={
+        <>
+          <Button kind="secondary" onClick={() => setImporting(true)}><IconUpload /> Import</Button>
+          <Button kind="secondary" onClick={exportCsv} disabled={!rows.length}><IconDownload /> Export</Button>
+          <Button onClick={() => setOpen(true)} className="shadow-lg shadow-violet-700/25"><IconPlus weight="bold" /> New customer</Button>
+        </>
+      }
     >
       <Alert>{list.error}</Alert>
 
-      <div className="glass mb-4 flex flex-col gap-3 rounded-3xl p-3 lg:flex-row lg:items-center">
-        <div className="relative flex-1">
-          <IconSearch size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search name, SH ID or phone"
-            className="w-full rounded-2xl border border-slate-200/70 bg-white/60 py-2.5 pl-11 pr-24 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-violet-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-violet-500/15"
-          />
-          {query && list.data && (
-            <span className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700">
-              {rows.length} found
-            </span>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-2xl bg-slate-500/[0.06] p-1">
-            {chips.map((x) => (
-              <button
-                key={x.k}
-                onClick={() => setFilter(x.k)}
-                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-[13px] font-semibold transition ${filter === x.k ? 'bg-white text-slate-900 shadow-sm dark:bg-[#fff]/10' : 'text-slate-500 hover:text-slate-800'}`}
-              >
-                {x.label}
-                <span className={`rounded-full px-1.5 text-[11px] ${filter === x.k ? (x.k === 'owing' ? 'bg-rose-500/10 text-rose-600' : 'bg-violet-500/10 text-violet-700') : 'bg-slate-500/10 text-slate-500'}`}>{x.n}</span>
-              </button>
-            ))}
-          </div>
-          <select
-            value={sort}
-            onChange={(e) => setSort(e.target.value as Sort)}
-            disabled={!!query}
-            title={query ? 'Search results are sorted by best match' : 'Sort'}
-            className="rounded-2xl border border-slate-200/70 bg-white/60 px-3 py-2 text-[13px] font-semibold text-slate-700 focus:outline-none focus:ring-4 focus:ring-violet-500/15 disabled:opacity-50"
-          >
-            <option value="id">Newest ID first</option>
-            <option value="name">Name A–Z</option>
-            <option value="owing">Owes most</option>
-          </select>
-        </div>
-      </div>
-
       <section className="glass overflow-hidden rounded-3xl">
-        <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_24px] gap-4 border-b border-slate-200/60 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 md:grid">
-          <span>Customer</span>
-          <span>WhatsApp</span>
-          <span>Subscriptions</span>
-          <span className="text-right">Balance</span>
-          <span />
+        <div className="flex flex-col gap-2.5 border-b border-slate-200/60 p-3 lg:flex-row lg:items-center">
+          <div className="relative flex-1 lg:max-w-sm">
+            <IconSearch size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search name, SH ID or phone"
+              className="h-10 w-full rounded-2xl border border-slate-200/70 bg-white/60 pl-10 pr-20 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-violet-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-violet-500/15"
+            />
+            {query && list.data && <span className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-700">{rows.length} found</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+            <Popover
+              button={(o, t) => (
+                <button type="button" onClick={t} className={toolBtn(o || activeFilters > 0)}>
+                  <IconFunnel size={16} /> Filter
+                  {activeFilters > 0 && <span className="rounded-full bg-violet-600 px-1.5 text-[10.5px] font-bold text-[#fff]">{activeFilters}</span>}
+                </button>
+              )}
+            >
+              <div className="space-y-3">
+                <Seg label="Subscriptions" value={filters.subs} options={[['all', 'Any'], ['active', 'Active'], ['none', 'None']]} onChange={(v) => setFilters({ ...filters, subs: v })} />
+                <Seg label="Payment" value={filters.pay} options={[['all', 'Any'], ['owes', 'Owes'], ['settled', 'Paid']]} onChange={(v) => setFilters({ ...filters, pay: v })} />
+                <Seg label="WhatsApp" value={filters.wa} options={[['all', 'Any'], ['yes', 'Has'], ['no', 'Missing']]} onChange={(v) => setFilters({ ...filters, wa: v })} />
+                <Seg label="Status" value={filters.status} options={[['all', 'Any'], ['active', 'Active'], ['inactive', 'Inactive'], ['blocked', 'Blocked']]} onChange={(v) => setFilters({ ...filters, status: v })} />
+                {activeFilters > 0 && <button type="button" onClick={() => setFilters(NO_FILTERS)} className="w-full rounded-xl py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-500/10">Clear filters</button>}
+              </div>
+            </Popover>
+            <label className={`${toolBtn()} cursor-pointer`}>
+              <IconSortAscending size={16} />
+              <span className="text-slate-500">Sort:</span>
+              <select
+                value={`${sort.key}:${sort.dir}`}
+                disabled={!!query}
+                title={query ? 'Search results are sorted by best match' : 'Sort'}
+                onChange={(e) => { const [key, dir] = e.target.value.split(':'); setSort({ key: key as SortKey, dir: Number(dir) as 1 | -1 }); }}
+                className="cursor-pointer bg-transparent pr-1 font-semibold text-slate-800 focus:outline-none disabled:opacity-50"
+              >
+                <option value="code:-1">Newest ID</option>
+                <option value="code:1">Oldest ID</option>
+                <option value="name:1">Name A–Z</option>
+                <option value="sales:-1">Top sales</option>
+                <option value="balance:-1">Owes most</option>
+                <option value="since:-1">Recently added</option>
+              </select>
+            </label>
+            <Popover
+              align="right"
+              button={(o, t) => (
+                <span className="hidden lg:block">
+                  <button type="button" onClick={t} className={toolBtn(o)}>
+                    <IconColumns size={16} /> Columns
+                  </button>
+                </span>
+              )}
+            >
+              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Show columns</div>
+              {COLS.map(([k, l]) => (
+                <label key={k} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-sm text-slate-700 hover:bg-slate-500/[0.06]">
+                  <input type="checkbox" className="h-4 w-4 accent-violet-600" checked={show(k)} onChange={() => setCols(show(k) ? cols.filter((x) => x !== k) : COLS.map(([c]) => c).filter((c) => c === k || cols.includes(c)))} />
+                  {l}
+                </label>
+              ))}
+              <button type="button" onClick={() => setCols(DEFAULT_COLS)} className="mt-1 w-full rounded-xl py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-500/10">Reset</button>
+            </Popover>
+          </div>
         </div>
+
         {!list.data ? (
-          <div className="grid gap-2 p-4">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-14" />)}</div>
+          <div className="grid gap-2 p-4">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-12" />)}</div>
         ) : rows.length === 0 ? (
           <div className="flex flex-col items-center px-6 py-14 text-center">
             <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-500/10 text-3xl text-violet-600"><IconCustomers /></span>
             <p className="mt-4 font-display text-base font-semibold text-slate-900">{all.length ? 'No customers match' : 'No customers yet'}</p>
-            <p className="mt-1 text-sm text-slate-500">{all.length ? 'Try a different name, ID or phone, or clear the filter.' : 'Add your first customer or import your list.'}</p>
+            <p className="mt-1 text-sm text-slate-500">{all.length ? 'Try a different search, or clear the filters.' : 'Add your first customer or import your list.'}</p>
+            {activeFilters > 0 && <button onClick={() => setFilters(NO_FILTERS)} className="mt-3 text-sm font-semibold text-violet-700">Clear filters</button>}
           </div>
         ) : (
-          <ul className="divide-y divide-slate-200/50">
-            {rows.slice(0, shown).map((c) => {
-              const phone = c.whatsapp ?? c.phone;
-              return (
-                <li key={c.id} className="group relative">
-                  <Link
-                    to={`/customers/${c.id}`}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 transition-colors hover:bg-violet-500/[0.05] md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_24px] md:px-5"
-                  >
-                    <span className="flex min-w-0 items-center gap-3">
-                      <Avatar c={c} />
-                      <span className="min-w-0">
-                        <span className="flex items-center gap-2">
-                          <span className="truncate text-[15px] font-semibold text-slate-900"><Highlight text={c.name} q={query} /></span>
-                          {c.status !== 'active' && <Badge>{c.status}</Badge>}
-                        </span>
-                        <span className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
-                          <span className="rounded-md bg-slate-500/[0.08] px-1.5 py-px font-mono text-[11px] font-semibold text-slate-600"><Highlight text={c.code} q={query} /></span>
-                          {phone && <span className="truncate md:hidden">{phone}</span>}
-                        </span>
+          <>
+            {/* Desktop and tablet: table */}
+            <div className="hidden overflow-x-auto lg:block">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-500/[0.04] text-[11px] font-semibold text-slate-500">
+                  <tr>
+                    <SortHead k="name">Customer</SortHead>
+                    {show('code') && <SortHead k="code">ID</SortHead>}
+                    {show('whatsapp') && <th className="px-3 py-3 text-left uppercase tracking-wider">WhatsApp</th>}
+                    {show('subs') && <th className="px-3 py-3 text-left uppercase tracking-wider">Subscriptions</th>}
+                    {show('sales') && <SortHead k="sales" right>Total sales</SortHead>}
+                    {show('balance') && <SortHead k="balance" right>Balance</SortHead>}
+                    {show('since') && <SortHead k="since">Since</SortHead>}
+                    <th className="px-3 py-3 text-right uppercase tracking-wider">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/50">
+                  {pageRows.map((c) => {
+                    const phone = c.whatsapp ?? c.phone;
+                    return (
+                      <tr key={c.id} onClick={() => setPanel(c)} className={`group cursor-pointer transition-colors hover:bg-violet-500/[0.045] ${panel?.id === c.id ? 'bg-violet-500/[0.06]' : ''}`}>
+                        <td className="px-3 py-2.5 pl-4">
+                          <span className="flex min-w-0 items-center gap-3">
+                            <Avatar c={c} />
+                            <span className="min-w-0">
+                              <span className="flex items-center gap-2">
+                                <span className="truncate font-semibold text-slate-900"><Highlight text={c.name} q={query} /></span>
+                                {c.status !== 'active' && <Badge>{c.status}</Badge>}
+                              </span>
+                              {c.email && <span className="block max-w-[220px] truncate text-xs text-slate-500">{c.email}</span>}
+                            </span>
+                          </span>
+                        </td>
+                        {show('code') && <td className="px-3 py-2.5"><span className="rounded-md bg-slate-500/[0.08] px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-slate-600"><Highlight text={c.code} q={query} /></span></td>}
+                        {show('whatsapp') && (
+                          <td className="px-3 py-2.5 text-slate-600">
+                            {phone ? <span className="inline-flex items-center gap-1.5 tabular-nums"><IconWhatsapp className="shrink-0 text-emerald-500" /><Highlight text={phone} q={query} /></span> : <span className="text-slate-400">—</span>}
+                          </td>
+                        )}
+                        {show('subs') && <td className="px-3 py-2.5"><SubsBadge n={c.active_subs} /></td>}
+                        {show('sales') && (
+                          <td className="px-3 py-2.5 text-right tabular-nums">
+                            <span className="font-medium text-slate-800">{money(c.total_sales ?? 0)}</span>
+                            <span className="block text-[11px] text-slate-400">{c.sales_count ? `${c.sales_count} sale${c.sales_count > 1 ? 's' : ''}` : 'No sales'}</span>
+                          </td>
+                        )}
+                        {show('balance') && <td className="px-3 py-2.5 text-right"><BalanceCell c={c} /></td>}
+                        {show('since') && <td className="px-3 py-2.5 text-slate-600">{c.created_at ? fmtDate(c.created_at.slice(0, 10)) : '—'}</td>}
+                        <td className="px-3 py-2.5 pr-4" onClick={(e) => e.stopPropagation()}>
+                          <span className="flex items-center justify-end gap-1.5">
+                            <button type="button" onClick={() => setPanel(c)} className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200/80 bg-white/60 px-2.5 text-xs font-semibold text-slate-700 transition hover:border-violet-300 hover:text-violet-700">
+                              <IconInfo size={14} /> Details
+                            </button>
+                            <Link to={`/sales/new?customer=${c.id}`} className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200/80 bg-white/60 px-2.5 text-xs font-semibold text-slate-700 transition hover:border-violet-300 hover:text-violet-700">
+                              <IconPlus size={13} weight="bold" /> Sale
+                            </Link>
+                            <Link to={`/customers/${c.id}`} title="Open full profile" aria-label="Open full profile" className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 transition hover:bg-violet-500/10 hover:text-violet-700">
+                              <IconCaretRight size={16} />
+                            </Link>
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Phones: compact cards */}
+            <ul className="divide-y divide-slate-200/50 lg:hidden">
+              {pageRows.map((c) => (
+                <li key={c.id}>
+                  <button type="button" onClick={() => setPanel(c)} className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-violet-500/[0.05]">
+                    <Avatar c={c} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-semibold text-slate-900"><Highlight text={c.name} q={query} /></span>
+                      <span className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+                        <span className="rounded-md bg-slate-500/[0.08] px-1.5 py-px font-mono text-[11px] font-semibold text-slate-600">{c.code}</span>
+                        {c.active_subs > 0 && <span className="font-medium text-emerald-700">{c.active_subs} active</span>}
                       </span>
                     </span>
-                    <span className="hidden min-w-0 items-center gap-2 text-sm text-slate-600 md:flex">
-                      {phone ? <><IconWhatsapp className="shrink-0 text-emerald-500" /><span className="truncate tabular-nums">{phone}</span></> : <span className="text-slate-400">—</span>}
-                    </span>
-                    <span className="hidden md:block">
-                      {c.active_subs > 0 ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> {c.active_subs} active
-                        </span>
-                      ) : (
-                        <span className="text-xs text-slate-400">None</span>
-                      )}
-                    </span>
-                    <span className="text-right">
-                      {c.balance > 0 ? (
-                        <span className="inline-flex flex-col items-end">
-                          <span className="font-display text-[15px] font-semibold tabular-nums text-rose-600">{money(c.balance)}</span>
-                          <span className="text-[11px] font-medium text-rose-500/80">owes</span>
-                        </span>
-                      ) : (
-                        <span className="text-xs font-medium text-slate-400">Settled</span>
-                      )}
-                    </span>
-                    <IconCaretRight className="hidden text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-violet-500 md:block" />
-                  </Link>
+                    <BalanceCell c={c} />
+                  </button>
                 </li>
-              );
-            })}
-          </ul>
-        )}
-        {rows.length > shown && (
-          <div className="border-t border-slate-200/50 p-3 text-center">
-            <button onClick={() => setShown(shown + PAGE)} className="rounded-xl px-4 py-2 text-sm font-semibold text-violet-700 transition hover:bg-violet-500/10">
-              Show more ({rows.length - shown} left)
-            </button>
-          </div>
+              ))}
+            </ul>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/60 px-4 py-3 text-xs text-slate-500">
+              <label className="flex items-center gap-2">
+                Rows per page
+                <select value={perPage} onChange={(e) => setPerPage(Number(e.target.value))} className="rounded-lg border border-slate-200/80 bg-white/60 px-2 py-1 font-semibold text-slate-700 focus:outline-none">
+                  {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <span className="hidden sm:inline">· {(page - 1) * perPage + 1}–{Math.min(page * perPage, rows.length)} of {rows.length}</span>
+              </label>
+              <Pager page={page} pages={pages} onPage={setPage} />
+            </div>
+          </>
         )}
       </section>
 
+      <CustomerPanel customer={panel} onClose={() => setPanel(null)} />
       <NewCustomerModal open={open} onClose={() => setOpen(false)} onCreated={() => list.reload()} />
       {importing && <ImportModal onClose={() => setImporting(false)} onDone={() => { setImporting(false); list.reload(); }} />}
     </Page>
+  );
+}
+
+function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (p: number) => void }) {
+  if (pages <= 1) return null;
+  const nums = [...new Set([1, page - 1, page, page + 1, pages].filter((n) => n >= 1 && n <= pages))].sort((a, b) => a - b);
+  const b = (on: boolean) => `flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-xs font-semibold transition ${on ? 'brand-gradient text-[#fff] shadow-md shadow-violet-700/25' : 'text-slate-600 hover:bg-slate-500/10'}`;
+  return (
+    <div className="flex items-center gap-1">
+      <button type="button" disabled={page === 1} onClick={() => onPage(page - 1)} className={`${b(false)} disabled:opacity-40`} aria-label="Previous page">‹</button>
+      {nums.map((n, i) => (
+        <span key={n} className="flex items-center gap-1">
+          {i > 0 && n - nums[i - 1] > 1 && <span className="px-1 text-slate-400">…</span>}
+          <button type="button" onClick={() => onPage(n)} className={b(n === page)}>{n}</button>
+        </span>
+      ))}
+      <button type="button" disabled={page === pages} onClick={() => onPage(page + 1)} className={`${b(false)} disabled:opacity-40`} aria-label="Next page">›</button>
+    </div>
+  );
+}
+
+/** Slide-in panel with a customer's key details; the full profile is one tap away. */
+function CustomerPanel({ customer, onClose }: { customer: any; onClose: () => void }) {
+  const d = useApi<any>(customer ? `/customers/${customer.id}` : null, [customer?.id]);
+  const me = useApi<any>(customer ? '/me' : null, [!!customer]);
+  useEffect(() => {
+    if (!customer) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [customer, onClose]);
+  if (!customer) return null;
+  const c = d.data && d.data.id === customer.id ? d.data : null;
+  const today = me.data?.today ?? '';
+  const subs = (c?.subscriptions ?? []).filter((s: any) => !s.final_status && (!today || s.expiry_date >= today));
+  const sales = (c?.sales ?? []).filter((s: any) => !s.voided_at).slice(0, 5);
+  const phone = customer.whatsapp ?? customer.phone;
+  const wa = phone ? `https://wa.me/${String(phone).replace(/\D/g, '')}` : null;
+  // Rendered on <body> so the page's entrance animation can't trap the fixed panel inside it.
+  return createPortal(
+    <div className="fixed inset-0 z-50">
+      <div className="dialog-backdrop absolute inset-0" onClick={onClose} />
+      <aside className="dialog customer-panel absolute inset-y-0 right-0 flex w-full max-w-[420px] flex-col overflow-hidden rounded-l-3xl" role="dialog" aria-label={`${customer.name} details`}>
+        <div className="flex items-start gap-3 border-b border-slate-200/60 p-5">
+          <Avatar c={customer} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-display text-lg font-semibold text-slate-900">{customer.name}</div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+              <span className="rounded-md bg-slate-500/[0.08] px-1.5 py-px font-mono text-[11px] font-semibold text-slate-600">{customer.code}</span>
+              {customer.status !== 'active' && <Badge>{customer.status}</Badge>}
+              {customer.created_at && <span>since {fmtDate(customer.created_at.slice(0, 10))}</span>}
+            </div>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-500/10 hover:text-slate-700">✕</button>
+        </div>
+        <div className="no-scrollbar flex-1 space-y-4 overflow-y-auto p-5">
+          <div className="grid grid-cols-3 gap-2">
+            <MiniStat label="Total sales" value={money(customer.total_sales ?? 0)} />
+            <MiniStat label={customer.balance > 0 ? 'Owes' : customer.balance < 0 ? 'Credit' : 'Balance'} value={money(Math.abs(customer.balance))} tone={customer.balance > 0 ? 'text-rose-600' : customer.balance < 0 ? 'text-sky-700' : 'text-emerald-700'} />
+            <MiniStat label="Active subs" value={String(customer.active_subs)} />
+          </div>
+          <div className="space-y-1.5 rounded-2xl border border-slate-200/60 bg-white/40 p-3 text-sm">
+            <InfoRow label="WhatsApp">{customer.whatsapp ?? '—'}</InfoRow>
+            {customer.phone && customer.phone !== customer.whatsapp && <InfoRow label="Phone">{customer.phone}</InfoRow>}
+            <InfoRow label="Email">{customer.email ?? '—'}</InfoRow>
+            {customer.last_sale && <InfoRow label="Last sale">{fmtDate(customer.last_sale)}</InfoRow>}
+            {customer.notes && <InfoRow label="Notes">{customer.notes}</InfoRow>}
+          </div>
+          <div>
+            <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Active subscriptions</h3>
+            {!c ? <Skeleton className="h-12" /> : subs.length === 0 ? <p className="text-sm text-slate-400">None</p> : (
+              <ul className="space-y-1.5">
+                {subs.map((s: any) => (
+                  <li key={s.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/50 bg-white/40 px-3 py-2 text-sm">
+                    <span className="min-w-0 truncate font-medium text-slate-800">{s.product_name}</span>
+                    <span className="shrink-0 text-xs text-slate-500">to {fmtDate(s.expiry_date)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div>
+            <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recent sales</h3>
+            {!c ? <Skeleton className="h-12" /> : sales.length === 0 ? <p className="text-sm text-slate-400">No sales yet</p> : (
+              <ul className="space-y-1.5">
+                {sales.map((s: any) => {
+                  const due = s.total - s.paid - (s.refunded ?? 0) - (s.credited ?? 0);
+                  return (
+                    <li key={s.id}>
+                      <Link to={`/sales/${s.id}`} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/50 bg-white/40 px-3 py-2 text-sm transition hover:border-violet-300">
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium text-slate-800">{s.items || s.number}</span>
+                          <span className="text-xs text-slate-500">{s.number} · {fmtDate(s.date)}</span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="block font-medium tabular-nums text-slate-800">{money(s.total)}</span>
+                          <span className={`text-[11px] font-semibold ${due > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>{due > 0 ? `${money(due)} due` : 'Paid'}</span>
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-2 border-t border-slate-200/60 p-4">
+          <Link to={`/customers/${customer.id}`} className="col-span-3 flex h-10 items-center justify-center rounded-xl brand-gradient text-sm font-semibold text-[#fff] shadow-md shadow-violet-700/25 transition hover:-translate-y-0.5">Open full profile</Link>
+          <Link to={`/sales/new?customer=${customer.id}`} className="flex h-9 items-center justify-center gap-1 rounded-xl border border-slate-200/80 bg-white/60 text-xs font-semibold text-slate-700 hover:border-violet-300">New sale</Link>
+          {wa ? (
+            <a href={wa} target="_blank" rel="noreferrer" className="flex h-9 items-center justify-center gap-1 rounded-xl border border-emerald-300/60 bg-emerald-500/10 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/15"><IconWhatsapp size={14} /> WhatsApp</a>
+          ) : (
+            <span className="flex h-9 items-center justify-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-400">No WhatsApp</span>
+          )}
+          <button type="button" onClick={onClose} className="h-9 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-500/10">Close</button>
+        </div>
+      </aside>
+    </div>,
+    document.body,
+  );
+}
+
+function MiniStat({ label, value, tone = 'text-slate-900' }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="rounded-2xl border border-slate-200/60 bg-white/40 px-3 py-2.5">
+      <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">{label}</div>
+      <div className={`mt-0.5 truncate font-display text-[15px] font-semibold tabular-nums ${tone}`}>{value}</div>
+    </div>
+  );
+}
+
+function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <span className="text-slate-500">{label}</span>
+      <span className="min-w-0 truncate text-right text-slate-800">{children}</span>
+    </div>
   );
 }
 
