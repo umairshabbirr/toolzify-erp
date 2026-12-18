@@ -2,7 +2,7 @@
 import { all, audit, bad, date, int, notFound, one, str, stmt, type Ctx } from '../db.ts';
 import { accountBalances, assertNotLocked, assertOperatingDate, getSetting } from './ledger.ts';
 
-import { splitPlan } from '../../shared/funds.ts';
+import { percentTotalOk, splitPlan } from '../../shared/funds.ts';
 
 const RATE_SCALE = 10000;
 
@@ -71,7 +71,11 @@ export async function saveFunds(ctx: Ctx, body: any) {
   }
   const pctRows = rows.filter((r: any) => !r.archived && !r.fixed_amount);
   const total = pctRows.reduce((t: number, r: any) => t + r.percent_bp, 0);
-  if (pctRows.length && total !== 10000) throw bad(`The percentage funds add up to ${total / 100}%. They must add up to 100%`);
+  const shares = rows.filter((r: any) => !r.archived && r.fixed_amount && r.fill_share_bp).map((r: any) => r.fill_share_bp);
+  if (pctRows.length && !percentTotalOk(total, shares)) {
+    const s = shares.reduce((t: number, b: number) => t + b, 0);
+    throw bad(`The percentage funds add up to ${total / 100}%. They must add up to ${s > 0 && s < 10000 ? `${(10000 - s) / 100}% (with the target funds' ${s / 100}%) or ` : ''}100%`);
+  }
   const summary = await fundSummary(ctx);
   const stmts = [];
   for (const r of rows) {

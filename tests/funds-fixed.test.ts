@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ctxFor, freshDb } from './sqlite-shim.ts';
 import * as setup from '../server/services/setup.ts';
 import * as reports from '../server/services/reports.ts';
-import { splitPlan } from '../shared/funds.ts';
+import { percentTotalOk, splitPlan } from '../shared/funds.ts';
 
 const rs = (n: number) => n * 100;
 
@@ -127,4 +127,34 @@ test('Semester Fee plan: 60% of each split until Rs 26,000, plus Rs 200 set asid
   assert.equal(sem().balance, rs(3000));
   assert.equal(sem().reserve_due, 0, 'reserve is used up');
   assert.equal(s.funds.find((f: any) => f.name === 'Committee').balance, rs(6000));
+});
+
+test('percentage funds may add up to 100% or to what the target funds leave (60% + 40%)', async () => {
+  assert.equal(percentTotalOk(10000, []), true);
+  assert.equal(percentTotalOk(4000, [6000]), true);
+  assert.equal(percentTotalOk(10000, [6000]), true);
+  assert.equal(percentTotalOk(4000, []), false);
+  assert.equal(percentTotalOk(5000, [6000]), false);
+  const db = await freshDb();
+  const ctx = Object.assign(ctxFor(db, '2027-01-05'), { role: 'owner' });
+  const np = await setup.createAccount(ctx, { book: 'personal', kind: 'money', name: 'Nayapay' });
+  await setup.postOpeningBalances(ctx, { balances: [{ account_id: np.id, amount: rs(20000) }] });
+  let s = await reports.fundSummary(ctx);
+  const pct: Record<string, number> = { 'Emergency Fund': 1000, Shopping: 1000, 'Other Expenses': 2000 };
+  await reports.saveFunds(ctx, {
+    funds: s.funds.map((f: any) =>
+      f.name === 'Semester Fee' ? { ...f, fixed_amount: rs(26000), fill_share_bp: 6000 }
+      : f.name === 'Committee' ? { ...f, fixed_amount: rs(6000) }
+      : { ...f, percent_bp: pct[f.name] ?? 0 }),
+  });
+  await reports.allocate(ctx, { amount: rs(16000) });
+  s = await reports.fundSummary(ctx);
+  const bal = (n: string) => s.funds.find((f: any) => f.name === n).balance;
+  // Committee 6,000 first, then of the 10,000 left: Semester 60%, Emergency 10%, Shopping 10%, Other 20%.
+  assert.equal(bal('Committee'), rs(6000));
+  assert.equal(bal('Semester Fee'), rs(6000));
+  assert.equal(bal('Emergency Fund'), rs(1000));
+  assert.equal(bal('Shopping'), rs(1000));
+  assert.equal(bal('Other Expenses'), rs(2000));
+  await assert.rejects(() => reports.saveFunds(ctx, { funds: s.funds.map((f: any) => (f.name === 'Shopping' ? { ...f, percent_bp: 2000 } : f)) }), /must add up to 40%/);
 });

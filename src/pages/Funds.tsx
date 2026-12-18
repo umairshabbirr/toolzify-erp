@@ -1,6 +1,6 @@
 import { IconFunds } from '../icons.tsx';
 import { useEffect, useId, useState } from 'react';
-import { fundMode, splitPlan } from '../../shared/funds.ts';
+import { fundMode, percentTotalOk, splitPlan } from '../../shared/funds.ts';
 import { api, fmtDate, money, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, HelpTip, Input, Modal, Page, Select, Stat, Table, useAction, useApi } from '../ui.tsx';
 
@@ -233,6 +233,11 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
   );
   const pctRows = rows.filter((r) => !r.archived && r.kind === 'pct');
   const total = Math.round(pctRows.reduce((t, r) => t + (Number(r.pct) || 0), 0) * 100) / 100;
+  const shares = rows.filter((r) => !r.archived && r.kind === 'target').map((r) => Math.round((Number(r.share) || 0) * 100));
+  const shareTotal = shares.reduce((t, b) => t + b, 0) / 100;
+  const pctOk = !pctRows.length || percentTotalOk(Math.round(total * 100), shares);
+  const need = shareTotal > 0 && shareTotal < 100 ? 100 - shareTotal : 100;
+  const remove = (i: number) => setRows(rows.filter((_, j) => j !== i));
   const upd = (i: number, k: string, v: any) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   const up = (i: number) => { if (i === 0) return; const r = [...rows]; [r[i - 1], r[i]] = [r[i], r[i - 1]]; setRows(r); };
   return (
@@ -278,9 +283,13 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => up(i)} disabled={i === 0} title="Move up (funds higher up are filled first)" className="h-9 w-8 shrink-0 rounded-lg text-slate-400 transition hover:bg-slate-500/10 hover:text-violet-700 disabled:opacity-30">↑</button>
               <Input value={r.name} onChange={(e) => upd(i, 'name', e.target.value)} placeholder="Fund name" className="min-w-0 flex-1" />
-              <label className="flex shrink-0 items-center gap-1 text-xs text-slate-600">
-                <input type="checkbox" checked={r.archived} onChange={(e) => upd(i, 'archived', e.target.checked)} /> archive
-              </label>
+              {r.id ? (
+                <button type="button" onClick={() => upd(i, 'archived', !r.archived)} className={`h-9 shrink-0 rounded-lg px-2.5 text-xs font-semibold transition ${r.archived ? 'text-violet-700 hover:bg-violet-500/10' : 'text-rose-600 hover:bg-rose-500/10'}`}>
+                  {r.archived ? 'Restore' : 'Remove'}
+                </button>
+              ) : (
+                <button type="button" onClick={() => remove(i)} title="Remove this fund" aria-label="Remove this fund" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-lg leading-none text-rose-600 transition hover:bg-rose-500/10">×</button>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2 pl-10">
               <div className="flex rounded-xl bg-slate-100/70 p-1 text-xs font-semibold">
@@ -328,8 +337,13 @@ function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
           </div>
         ))}
         <button className="text-left text-xs text-violet-700 hover:underline" onClick={() => setRows([...rows, { id: undefined as any, name: '', kind: 'pct', pct: '0', fixed: '', due: '', share: '60', perSale: '', archived: false }])}>+ Add a fund</button>
-        <p className={`text-sm ${total === 100 || !pctRows.length ? 'text-emerald-700' : 'text-rose-700'}`}>
-          Percentage funds: {total}% {total === 100 ? '✓' : '(must add up to 100%)'}
+        <p className={`flex flex-wrap items-center text-sm ${pctOk ? 'text-emerald-700' : 'text-rose-700'}`}>
+          {shareTotal > 0 && shareTotal < 100 && total !== 100 ? `Target ${shareTotal}% + percentage funds ${total}% = ${Math.round((shareTotal + total) * 100) / 100}%` : `Percentage funds: ${total}%`}
+          {pctRows.length > 0 && (pctOk ? ' ✓' : ` · percentage funds must add up to ${need}%`)}
+          <HelpTip>
+            While a target fund is filling, it takes its share of each split first and the percentage funds share the rest. Once it is full, the percentage funds share all of it in the same proportions.
+            <br />Removed funds are hidden; their history stays. Move their money out first.
+          </HelpTip>
         </p>
       </div>
     </Modal>

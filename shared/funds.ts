@@ -15,6 +15,16 @@ export type PlanFund = {
 };
 export type PlanItem = { fund_id: number; amount: number; reserve?: boolean };
 
+/**
+ * Percentage funds are valid when they add up to 100%, or to what is left after the
+ * target funds' shares (e.g. Semester Fee 60% + percentage funds 40%). splitPlan uses them
+ * as ratios of what is left, so once a target fund is full they grow to fill 100%.
+ */
+export function percentTotalOk(pctTotalBp: number, targetShareBps: number[]) {
+  const shares = targetShareBps.reduce((t, b) => t + b, 0);
+  return pctTotalBp === 10000 || (shares > 0 && shares < 10000 && pctTotalBp === 10000 - shares);
+}
+
 export function fundMode(f: PlanFund): 'pct' | 'fixed' | 'target' {
   return f.fixed_amount ? (f.fill_share_bp ? 'target' : 'fixed') : 'pct';
 }
