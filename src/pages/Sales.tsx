@@ -1,10 +1,12 @@
 import { IconSales } from '../icons.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { api, fmtDate, money, toMinor, toRate } from '../api.ts';
+import { addDuration, api, fmtDate, money, toMinor, toRate } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, statusTone, Table, Textarea, useAction, useApi, DurationField } from '../ui.tsx';
 import { NewCustomerModal } from './Customers.tsx';
 import { CustomerPicker } from '../CustomerPicker.tsx';
+import { RefundModal, RefundsTable, WarrantyChip } from './Refunds.tsx';
+import { IconRefund } from '../icons.tsx';
 
 export function SalesList() {
   const [status, setStatus] = useState('');
@@ -20,7 +22,7 @@ export function SalesList() {
     >
       <Alert>{error}</Alert>
       <div className="mb-3 flex flex-wrap gap-2">
-        {['', 'unpaid', 'partly paid', 'paid', 'void'].map((s) => (
+        {['', 'unpaid', 'partly paid', 'paid', 'refunded', 'void'].map((s) => (
           <button key={s} onClick={() => setStatus(s)} className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${status === s ? 'brand-gradient text-[#fff] shadow-md shadow-violet-700/25' : 'glass text-slate-700 hover:-translate-y-0.5'}`}>
             {s || 'All'}
           </button>
@@ -45,6 +47,8 @@ export function SalesList() {
               <td className="px-2 py-2 text-right">{s.outstanding > 0 ? money(s.outstanding) : '—'}</td>
               <td className="px-2 py-2">
                 <Badge tone={statusTone[s.payment_status]}>{s.payment_status}</Badge>
+                {s.payment_status !== 'refunded' && s.refunded > 0 && <span className="ml-1"><Badge tone="blue">part refunded</Badge></span>}
+                {s.refunds_pending > 0 && <span className="ml-1"><Badge tone="amber">refund pending</Badge></span>}
               </td>
             </tr>
           ))}
@@ -66,8 +70,9 @@ interface Item {
   duration_unit: string;
   inventory_account_id: string; // '' none, 'keep' (renewal: same as before), or an id
   profile_name: string;
+  warranty_days: string; // '' = no warranty
 }
-const blankItem = (): Item => ({ product_id: '', unit_price: '', qty: '1', description: '', start_date: '', expiry_date: '', duration_value: '', duration_unit: 'month', account_note: '', inventory_account_id: '', profile_name: '' });
+const blankItem = (): Item => ({ product_id: '', unit_price: '', qty: '1', description: '', start_date: '', expiry_date: '', duration_value: '', duration_unit: 'month', account_note: '', inventory_account_id: '', profile_name: '', warranty_days: '' });
 
 export function NewSale() {
   const [params] = useSearchParams();
@@ -104,8 +109,11 @@ export function NewSale() {
   useEffect(() => {
     if (!products.data) return;
     setItems((xs) => xs.map((it) => {
-      const p = it.product_id && !it.duration_value ? productById(it.product_id) : null;
-      return p?.duration_value ? { ...it, duration_value: String(p.duration_value), duration_unit: p.duration_unit } : it;
+      const p = it.product_id ? productById(it.product_id) : null;
+      let next = it;
+      if (p?.duration_value && !it.duration_value) next = { ...next, duration_value: String(p.duration_value), duration_unit: p.duration_unit };
+      if (p?.warranty_days != null && it.warranty_days === '') next = { ...next, warranty_days: String(p.warranty_days) };
+      return next;
     }));
   }, [products.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const subtotal = items.reduce((t, it) => t + (toMinor(it.unit_price) || 0) * (Number(it.qty) || 0), 0);
@@ -138,6 +146,11 @@ export function NewSale() {
             account_note: it.account_note || undefined,
             inventory_account_id: it.inventory_account_id === 'keep' ? undefined : it.inventory_account_id ? Number(it.inventory_account_id) : null,
             profile_name: it.inventory_account_id && it.inventory_account_id !== 'keep' ? it.profile_name || undefined : undefined,
+            warranty_days: it.warranty_days.trim() === '' ? null : (() => {
+              const w = Number(it.warranty_days);
+              if (!Number.isInteger(w) || w < 0) throw new Error('Warranty must be a whole number of days');
+              return w;
+            })(),
           };
         }),
       };
@@ -186,7 +199,7 @@ export function NewSale() {
                           value={it.product_id}
                           onChange={(e) => {
                             const np = productById(e.target.value);
-                            setItem(i, { product_id: e.target.value, unit_price: np ? String(np.default_price / 100) : it.unit_price, inventory_account_id: '', profile_name: '', duration_value: np?.duration_value ? String(np.duration_value) : '', duration_unit: np?.duration_unit ?? 'month' });
+                            setItem(i, { product_id: e.target.value, unit_price: np ? String(np.default_price / 100) : it.unit_price, inventory_account_id: '', profile_name: '', duration_value: np?.duration_value ? String(np.duration_value) : '', duration_unit: np?.duration_unit ?? 'month', warranty_days: np?.warranty_days != null ? String(np.warranty_days) : '' });
                           }}
                         >
                           <option value="">Choose… (or type a description)</option>
@@ -208,6 +221,9 @@ export function NewSale() {
                           <Input value={it.description} onChange={(e) => setItem(i, { description: e.target.value })} placeholder="What was sold" />
                         </Field>
                       )}
+                      {p && p.type !== 'subscription' && (
+                        <WarrantyField className="md:col-span-2" value={it.warranty_days} start={date} onChange={(v) => setItem(i, { warranty_days: v })} />
+                      )}
                       {p?.type === 'subscription' && (
                         <>
                           <DurationField
@@ -218,6 +234,7 @@ export function NewSale() {
                             fallback={renewId ? 'Counted from the day after the old expiry' : undefined}
                             onChange={(v, u) => setItem(i, { duration_value: v, duration_unit: u })}
                           />
+                          <WarrantyField className="md:col-span-2" value={it.warranty_days} start={renewId ? '' : date} onChange={(v) => setItem(i, { warranty_days: v })} />
                           {!p.accounts_total && (
                             <Field label="Account / screen" className="md:col-span-2">
                               <Input value={it.account_note} onChange={(e) => setItem(i, { account_note: e.target.value })} placeholder="e.g. S3" />
@@ -324,7 +341,9 @@ export function SaleDetail() {
   const accounts = useApi<any[]>('/accounts');
   const [payOpen, setPayOpen] = useState(false);
   const [voidTarget, setVoidTarget] = useState<{ kind: 'sale' | 'payment'; id: number } | null>(null);
+  const [refundItem, setRefundItem] = useState<number | null | undefined>(undefined);
   const s = sale.data;
+  const canRefund = s && !s.voided_at && !s.is_opening && s.total > 0 && s.refunded < s.total;
   return (
     <Page
       title={s ? `Sale ${s.number}` : 'Sale'}
@@ -335,6 +354,11 @@ export function SaleDetail() {
         !s.voided_at && (
           <>
             {s.outstanding > 0 && <Button onClick={() => setPayOpen(true)}>Record payment</Button>}
+            {canRefund && (
+              <Button kind="secondary" onClick={() => setRefundItem(null)}>
+                <IconRefund /> Refund
+              </Button>
+            )}
             <Button kind="danger" onClick={() => setVoidTarget({ kind: 'sale', id: s.id })}>
               Void sale
             </Button>
@@ -348,11 +372,12 @@ export function SaleDetail() {
           <div className="space-y-4 lg:col-span-2">
             {s.voided_at && <Alert>Voided: {s.void_reason}</Alert>}
             <Card title="Items">
-              <Table head={s.subscriptions.length ? ['Item', 'Expires', 'Remaining', 'Qty', 'Price', 'Total'] : ['Item', 'Qty', 'Price', 'Total']}>
+              <Table head={[...(s.subscriptions.length ? ['Item', 'Expires', 'Remaining', 'Qty', 'Price', 'Total'] : ['Item', 'Qty', 'Price', 'Total']), '']}>
                 {itemsWithSubs(s).map(({ it, sub }) => (
                   <tr key={it.id}>
                     <td className="px-2 py-2.5">
                       <div className="font-medium text-slate-900">{it.description}</div>
+                      {it.warranty_days != null && <div className="-ml-2 mt-1"><WarrantyChip days={it.warranty_days} start={sub?.start_date ?? s.date} /></div>}
                       {(it.account_code || sub?.account_note) && (
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           {it.account_code && (
@@ -373,6 +398,13 @@ export function SaleDetail() {
                     <td className="px-2 py-2 text-center">{it.qty}</td>
                     <td className="px-2 py-2 text-right">{money(it.unit_price)}</td>
                     <td className="px-2 py-2 text-right">{money(it.line_total)}</td>
+                    <td className="px-2 py-2 text-right">
+                      {canRefund && it.line_total > 0 && (
+                        <button className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:text-rose-700" onClick={() => setRefundItem(it.id)}>
+                          <IconRefund size={14} /> Refund
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </Table>
@@ -408,6 +440,11 @@ export function SaleDetail() {
                 ))}
               </Table>
             </Card>
+            {s.refunds.length > 0 && (
+              <Card title="Refunds">
+                <RefundsTable rows={s.refunds.map((r: any) => ({ ...r, sale_number: null }))} onChanged={sale.reload} />
+              </Card>
+            )}
           </div>
           <Card title="Summary">
             <dl className="space-y-2 text-sm">
@@ -415,6 +452,12 @@ export function SaleDetail() {
               <div className="flex justify-between"><dt>Date</dt><dd>{fmtDate(s.date)}</dd></div>
               <div className="flex justify-between"><dt>Total</dt><dd>{money(s.total)}</dd></div>
               <div className="flex justify-between"><dt>Paid</dt><dd className="text-emerald-700">{money(s.paid)}</dd></div>
+              {s.refunded > 0 && (
+                <div className="flex justify-between"><dt>Refunded</dt><dd className="text-sky-700">−{money(s.refunded)}</dd></div>
+              )}
+              {s.refunded > 0 && s.credited > 0 && (
+                <div className="flex justify-between text-xs text-slate-500"><dt>of which taken off the balance</dt><dd>{money(s.credited)}</dd></div>
+              )}
               <div className="flex justify-between font-semibold"><dt>Still owed</dt><dd className={s.outstanding > 0 ? 'text-rose-700' : ''}>{money(s.outstanding)}</dd></div>
               {s.notes && <div className="border-t border-slate-100 pt-2 text-slate-600">{s.notes}</div>}
             </dl>
@@ -423,6 +466,7 @@ export function SaleDetail() {
       )}
       {s && <PaymentModal open={payOpen} onClose={() => setPayOpen(false)} sale={s} accounts={accounts.data ?? []} onDone={sale.reload} />}
       <VoidModal target={voidTarget} onClose={() => setVoidTarget(null)} onDone={sale.reload} />
+      {s && <RefundModal open={refundItem !== undefined} onClose={() => setRefundItem(undefined)} sale={s} itemId={refundItem} onDone={sale.reload} />}
     </Page>
   );
 }
@@ -483,7 +527,7 @@ function VoidModal({ target, onClose, onDone }: { target: { kind: 'sale' | 'paym
     <Modal open={!!target} onClose={onClose} title={target?.kind === 'sale' ? 'Void this sale' : 'Void this payment'}>
       <p className="mb-3 text-sm text-slate-600">
         Nothing is deleted. A reversing entry is recorded and both stay in the history.
-        {target?.kind === 'payment' && ' Use this when the money was refunded or the payment was entered by mistake.'}
+        {target?.kind === 'payment' && ' Use this when the payment was entered by mistake. To give money back, use Refund instead.'}
       </p>
       <Alert>{a.error}</Alert>
       <Field label="Reason"><Input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></Field>
@@ -576,11 +620,27 @@ function SummaryLine({ tone, text }: { tone: 'emerald' | 'amber' | 'rose'; text:
   return <p className={`rounded-xl border px-3 py-2 text-xs ${cls}`}>{text}</p>;
 }
 
+/** Warranty days for one sale item, with the date it runs to. Blank = no warranty. */
+function WarrantyField({ value, onChange, start, className = '' }: { value: string; onChange: (v: string) => void; start: string; className?: string }) {
+  const n = Number(value);
+  const ok = value.trim() !== '' && Number.isInteger(n) && n > 0;
+  return (
+    <Field
+      label="Warranty (days)"
+      className={className}
+      hint={ok && start ? <span className="font-medium text-violet-700">Covered until {fmtDate(addDuration(start, n, 'day'))}</span> : value.trim() === '' || n === 0 ? 'No warranty' : start ? undefined : 'Counted from the start date'}
+    >
+      <Input type="number" min={0} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} placeholder="None" />
+    </Field>
+  );
+}
+
 /** Pairs each sale line with the subscription it created (same product, in order). */
 function itemsWithSubs(s: any): { it: any; sub: any | null }[] {
   const left = [...(s.subscriptions ?? [])];
   return s.items.map((it: any) => {
-    const i = it.product_id != null ? left.findIndex((x) => x.product_id === it.product_id) : -1;
+    let i = left.findIndex((x) => x.sale_item_id === it.id);
+    if (i < 0 && it.product_id != null) i = left.findIndex((x) => !x.sale_item_id && x.product_id === it.product_id);
     return { it, sub: i >= 0 ? left.splice(i, 1)[0] : null };
   });
 }
@@ -588,7 +648,7 @@ function itemsWithSubs(s: any): { it: any; sub: any | null }[] {
 /** Days from today (local date) to the expiry: "21 days left", "Expires today", "Expired 3 days ago". */
 function Remaining({ sub }: { sub: any }) {
   if (sub.final_status === 'renewed') return <Badge tone="violet">Renewed</Badge>;
-  if (sub.final_status === 'cancelled') return <Badge>Cancelled</Badge>;
+  if (sub.final_status === 'cancelled') return /^Refunded/.test(sub.cancel_reason ?? '') ? <Badge tone="blue">Refunded</Badge> : <Badge>Cancelled</Badge>;
   const now = new Date();
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const [y, m, d] = String(sub.expiry_date).split('-').map(Number);

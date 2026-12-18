@@ -77,7 +77,7 @@ export async function postOpeningBalances(ctx: Ctx, body: any) {
   return { entry_id: entry.id };
 }
 
-const SETTING_KEYS = ['business_name', 'whatsapp_number', 'receipt_footer', 'reminder_days', 'reminder_template', 'go_live_date'] as const;
+const SETTING_KEYS = ['business_name', 'whatsapp_number', 'receipt_footer', 'reminder_days', 'reminder_template', 'go_live_date', 'refund_basis'] as const;
 
 export async function getSettings(ctx: Ctx) {
   const rows = await all<{ key: string; value: string }>(ctx.db, 'SELECT key, value FROM settings');
@@ -93,6 +93,7 @@ export async function updateSettings(ctx: Ctx, body: any) {
     if (k === 'go_live_date') value = date(value, 'Go-live date');
     if (k === 'whatsapp_number' && value && !/^\d{10,15}$/.test(value)) throw bad('WhatsApp number must be digits with country code, e.g. 923001234567');
     if (k === 'reminder_days' && !/^\d+(,\d+)*$/.test(value)) throw bad('Reminder days must look like 7,3,1');
+    if (k === 'refund_basis' && !['subscription', 'warranty'].includes(value)) throw bad('Refund basis must be subscription or warranty');
     stmts.push(stmt(ctx.db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, value));
   }
   if (!stmts.length) return before;
@@ -134,7 +135,7 @@ export async function listEntries(ctx: Ctx, opts: { limit?: number; account_id?:
 export async function voidEntryGeneric(ctx: Ctx, id: number, reason: string | null) {
   const e = await one<any>(ctx.db, 'SELECT * FROM journal_entries WHERE id = ?', id);
   if (!e) throw notFound('Entry');
-  if (['sale', 'payment'].includes(e.type)) throw bad('Void sales and payments from the sale page, so the customer balance stays right');
+  if (['sale', 'payment', 'refund'].includes(e.type)) throw bad('Void sales, payments and refunds from the sale page, so the customer balance stays right');
   const r = await buildReversal(ctx, id, `Void: ${reason ?? e.memo ?? e.type}`);
   await ctx.db.batch([...r.stmts, audit(ctx, 'void', 'journal_entry', id, e, { reason, reversal_id: r.id })]);
   return { reversal_id: r.id };

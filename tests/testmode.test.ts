@@ -33,7 +33,7 @@ test('test mode: practice entries before go-live, then a clean wipe that keeps r
   await assert.rejects(tm.resetTestData(ctx, { confirm: 'yes' }), /DELETE TEST DATA/);
   await assert.rejects(tm.resetTestData({ ...ctx, role: 'staff' }, { confirm: 'DELETE TEST DATA' }), /Only the owner/);
   const after = await tm.resetTestData(ctx, { confirm: 'delete test data' });
-  assert.deepEqual(after.counts, { sales: 0, payments: 0, entries: 0, fund_moves: 0 });
+  assert.deepEqual(after.counts, { sales: 0, payments: 0, entries: 0, fund_moves: 0, refunds: 0 });
   for (const t of ['sales', 'sale_items', 'payments', 'journal_entries', 'journal_lines', 'account_assignments']) {
     assert.equal((await all<any>(db, `SELECT COUNT(*) AS n FROM ${t}`))[0].n, 0, `${t} empty`);
   }

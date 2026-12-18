@@ -16,6 +16,7 @@ const TYPE_LABEL: Record<string, string> = {
   opening: 'Opening balance',
   sale: 'Sale',
   payment: 'Payment received',
+  refund: 'Refund to customer',
   transfer: 'Transfer',
   exchange: 'Exchange',
   expense: 'Expense',
@@ -100,7 +101,7 @@ export default function Money() {
                 ))}
               </td>
               <td className="px-2 py-2 align-top text-right">
-                {!e.voided_by && !e.reversal_of && !['sale', 'payment'].includes(e.type) && (
+                {!e.voided_by && !e.reversal_of && !['sale', 'payment', 'refund'].includes(e.type) && (
                   <Button kind="ghost" onClick={() => setVoiding(e)}>Void</Button>
                 )}
               </td>

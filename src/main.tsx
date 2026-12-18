@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 're
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import {
-  IconActivity, IconClose, IconContext, IconCustomers, IconDashboard, IconFunds, IconMenu, IconMoney, IconMoon, IconPlus, IconProducts, IconRenewals, IconReports, IconSales, IconSearch, IconSetup, IconSignOut, IconSun, IconVault,
+  IconActivity, IconClose, IconContext, IconCustomers, IconDashboard, IconFunds, IconMenu, IconMoney, IconMoon, IconPlus, IconProducts, IconRefund, IconRenewals, IconReports, IconSales, IconSearch, IconSetup, IconSignOut, IconSun, IconVault,
 } from './icons.tsx';
 import Inventory from './pages/Inventory.tsx';
 import './index.css';
@@ -20,12 +20,14 @@ import Activity from './pages/Activity.tsx';
 import Receipt from './pages/Receipt.tsx';
 import Funds from './pages/Funds.tsx';
 import Reports from './pages/Reports.tsx';
+import Refunds from './pages/Refunds.tsx';
 
 // Each section has its own accent colour (brand purple plus complementary hues).
 const NAV: [string, string, ReactNode, string][] = [
   ['/', 'Dashboard', <IconDashboard />, 'text-violet-500'],
   ['/renewals', 'Renewals', <IconRenewals />, 'text-fuchsia-500'],
   ['/sales', 'Sales', <IconSales />, 'text-indigo-500'],
+  ['/refunds', 'Refunds', <IconRefund />, 'text-rose-500'],
   ['/customers', 'Customers', <IconCustomers />, 'text-sky-500'],
   ['/money', 'Money', <IconMoney />, 'text-emerald-500'],
   ['/funds', 'Funds', <IconFunds />, 'text-amber-500'],
@@ -247,6 +249,7 @@ function Shell() {
           <Route path="/sales" element={<SalesList />} />
           <Route path="/sales/new" element={<NewSale />} />
           <Route path="/sales/:id" element={<SaleDetail />} />
+          <Route path="/refunds" element={<Refunds />} />
           <Route path="/customers" element={<CustomersList />} />
           <Route path="/customers/:id" element={<CustomerDetail />} />
           <Route path="/money" element={<Money />} />

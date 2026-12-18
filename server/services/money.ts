@@ -161,6 +161,12 @@ export async function dashboard(ctx: Ctx) {
     "SELECT COALESCE(SUM(total),0) AS total, COUNT(*) AS n FROM sales WHERE voided_at IS NULL AND is_opening = 0 AND substr(date,1,7) = ?",
     month,
   );
+  const monthRefunds = await one<{ total: number; n: number }>(
+    ctx.db,
+    "SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS n FROM refunds WHERE status = 'approved' AND substr(refund_date,1,7) = ?",
+    month,
+  );
+  const pendingRefunds = await one<{ n: number; total: number }>(ctx.db, "SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS total FROM refunds WHERE status = 'pending'");
   const monthReceived = await one<{ total: number }>(ctx.db, 'SELECT COALESCE(SUM(pkr_amount),0) AS total FROM payments WHERE voided_at IS NULL AND substr(date,1,7) = ?', month);
   const monthExpenses = await all<{ book: string; total: number }>(
     ctx.db,
@@ -186,7 +192,8 @@ export async function dashboard(ctx: Ctx) {
   }
   const unpaid = await one<{ n: number }>(
     ctx.db,
-    `SELECT COUNT(*) AS n FROM sales s WHERE s.voided_at IS NULL AND s.total > COALESCE((SELECT SUM(pkr_amount) FROM payments WHERE sale_id = s.id AND voided_at IS NULL),0)`,
+    `SELECT COUNT(*) AS n FROM sales s WHERE s.voided_at IS NULL AND s.total > COALESCE((SELECT SUM(pkr_amount) FROM payments WHERE sale_id = s.id AND voided_at IS NULL),0)
+       + COALESCE((SELECT SUM(credit_amount) FROM refunds WHERE sale_id = s.id AND status = 'approved'),0)`,
   );
   return {
     today: ctx.today,
@@ -196,13 +203,17 @@ export async function dashboard(ctx: Ctx) {
     personal_money: sumBook('personal'),
     receivables: ar?.pkr_balance ?? 0,
     unpaid_sales: unpaid!.n,
-    month_sales: monthSales!.total,
+    month_sales: monthSales!.total - monthRefunds!.total, // net of refunds approved this month
+    month_refunds: monthRefunds!.total,
+    month_refunds_count: monthRefunds!.n,
+    refunds_pending: pendingRefunds!.n,
+    refunds_pending_amount: pendingRefunds!.total,
     month_sales_count: monthSales!.n,
     month_received: monthReceived!.total,
     month_business_expenses: businessExpenses,
     month_personal_expenses: monthExpenses.find((r) => r.book === 'personal')?.total ?? 0,
     month_owner_withdrawals: monthDrawings!.total,
-    month_profit: monthSales!.total - businessExpenses,
+    month_profit: monthSales!.total - monthRefunds!.total - businessExpenses,
     subscriptions_active: active,
     renewals_due_7: due7,
     renewals_overdue: overdue,

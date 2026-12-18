@@ -269,13 +269,24 @@ function Settings() {
         <Field label="Reminder message" hint="You can use {name} {product} {expiry} {price} {days}">
           <Textarea rows={4} value={v.reminder_template ?? ''} onChange={set('reminder_template')} />
         </Field>
+        <Field
+          label="Warranty refunds are worked out"
+          hint={(v.refund_basis ?? 'subscription') === 'warranty'
+            ? 'Rs 1,000 for 30 days, 25-day warranty, stopped after 10 days: 1,000 ÷ 25 × 15 = Rs 600'
+            : 'Rs 1,000 for 30 days, 25-day warranty, stopped after 10 days: 1,000 ÷ 30 × 15 = Rs 500'}
+        >
+          <Select value={v.refund_basis ?? 'subscription'} onChange={set('refund_basis')}>
+            <option value="subscription">Per subscription day (price ÷ subscription days)</option>
+            <option value="warranty">Per warranty day (price ÷ warranty days)</option>
+          </Select>
+        </Field>
         <div className="flex justify-end">
           <Button
             disabled={act.busy || !f}
             onClick={() =>
               act.run(async () => {
-                const { business_name, whatsapp_number, receipt_footer, reminder_days, reminder_template } = v;
-                s.setData(await api('/settings', { method: 'PUT', body: { business_name, whatsapp_number, receipt_footer, reminder_days, reminder_template } }));
+                const { business_name, whatsapp_number, receipt_footer, reminder_days, reminder_template, refund_basis } = v;
+                s.setData(await api('/settings', { method: 'PUT', body: { business_name, whatsapp_number, receipt_footer, reminder_days, reminder_template, refund_basis } }));
                 setF(null);
                 setOk('Settings saved.');
               })

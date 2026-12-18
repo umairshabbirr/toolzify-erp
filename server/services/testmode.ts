@@ -15,8 +15,9 @@ export async function testModeStatus(ctx: Ctx) {
         payments: await n('SELECT COUNT(*) AS n FROM payments WHERE date < ?'),
         entries: await n("SELECT COUNT(*) AS n FROM journal_entries WHERE date < ? AND type NOT IN ('sale','payment','opening')"),
         fund_moves: await n('SELECT COUNT(*) AS n FROM fund_allocations WHERE date < ?'),
+        refunds: await n('SELECT COUNT(*) AS n FROM refunds r JOIN sales s ON s.id = r.sale_id WHERE s.date < ?'),
       }
-    : { sales: 0, payments: 0, entries: 0, fund_moves: 0 };
+    : { sales: 0, payments: 0, entries: 0, fund_moves: 0, refunds: 0 };
   return { on, active, go_live_date: goLive, today: ctx.today, counts };
 }
 
@@ -48,14 +49,19 @@ export async function resetTestData(ctx: Ctx, body: any) {
   const subIds = await ids(`SELECT id FROM subscriptions WHERE sale_id IN (${inList(saleIds)})`);
   const payIds = await ids(`SELECT id FROM payments WHERE date < ? OR sale_id IN (${inList(saleIds)})`, goLive);
   const itemIds = await ids(`SELECT id FROM sale_items WHERE sale_id IN (${inList(saleIds)})`);
+  const refundIds = await ids(`SELECT id FROM refunds WHERE sale_id IN (${inList(saleIds)}) OR refund_date < ?`, goLive);
   let entryIds = await ids(
-    `SELECT id FROM journal_entries WHERE (date < ? AND type <> 'opening') OR (ref_type = 'sale' AND ref_id IN (${inList(saleIds)})) OR (ref_type = 'payment' AND ref_id IN (${inList(payIds)}))`,
+    `SELECT id FROM journal_entries WHERE (date < ? AND type <> 'opening') OR (ref_type = 'sale' AND ref_id IN (${inList(saleIds)})) OR (ref_type = 'payment' AND ref_id IN (${inList(payIds)})) OR (ref_type = 'refund' AND ref_id IN (${inList(refundIds)}))`,
     goLive,
   );
   // Voids of wiped entries go too, whatever their date.
   entryIds = [...new Set([...entryIds, ...(await ids(`SELECT id FROM journal_entries WHERE reversal_of IN (${inList(entryIds)})`))])];
 
   const s: Stmt[] = [
+    // Subscriptions ended by a wiped refund run again (only matters for ones that are kept).
+    stmt(ctx.db, `UPDATE subscriptions SET final_status = NULL, cancel_reason = NULL WHERE final_status = 'cancelled' AND id IN (SELECT subscription_id FROM refunds WHERE id IN (${inList(refundIds)}) AND status = 'approved' AND ended_subscription = 1)`),
+    stmt(ctx.db, `UPDATE refunds SET journal_entry_id = NULL WHERE id IN (${inList(refundIds)})`),
+    stmt(ctx.db, `DELETE FROM refunds WHERE id IN (${inList(refundIds)})`),
     stmt(ctx.db, `DELETE FROM account_assignments WHERE subscription_id IN (${inList(subIds)}) OR sale_item_id IN (${inList(itemIds)})`),
     // Carried-in subscriptions that were "renewed" by a test sale become open again.
     stmt(ctx.db, `UPDATE subscriptions SET final_status = NULL, renewed_to_id = NULL WHERE renewed_to_id IN (${inList(subIds)})`),
@@ -73,7 +79,8 @@ export async function resetTestData(ctx: Ctx, body: any) {
     // Start numbering again after whatever real (go-live) records remain.
     stmt(ctx.db, "UPDATE sequences SET next_value = COALESCE((SELECT MAX(CAST(SUBSTR(number, 8) AS INTEGER)) FROM sales), 0) + 1 WHERE name = 'sale'"),
     stmt(ctx.db, "UPDATE sequences SET next_value = COALESCE((SELECT MAX(CAST(SUBSTR(number, 8) AS INTEGER)) FROM payments), 0) + 1 WHERE name = 'payment'"),
-    audit(ctx, 'reset_test_data', 'system', null, before.counts, { before: goLive, sales: saleIds.length, payments: payIds.length, entries: entryIds.length }),
+    stmt(ctx.db, "UPDATE sequences SET next_value = COALESCE((SELECT MAX(CAST(SUBSTR(number, 9) AS INTEGER)) FROM refunds), 0) + 1 WHERE name = 'refund'"),
+    audit(ctx, 'reset_test_data', 'system', null, before.counts, { before: goLive, sales: saleIds.length, payments: payIds.length, refunds: refundIds.length, entries: entryIds.length }),
   ];
   await ctx.db.batch(s);
   return testModeStatus(ctx);
