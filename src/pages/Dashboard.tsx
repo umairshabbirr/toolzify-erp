@@ -54,6 +54,15 @@ export default function Dashboard() {
               <ArrowRight className="text-violet-600" />
             </Link>
           )}
+          {(d.funds_due ?? []).map((f: any) => (
+            <Link key={f.id} to="/funds" className="glass mb-4 flex items-center gap-3 rounded-3xl px-5 py-3.5 text-sm transition hover:-translate-y-0.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#8450bd] to-[#3d1b68] text-lg text-[#fff] shadow-lg shadow-violet-700/30"><PiggyBank /></span>
+              <span className="flex-1 text-slate-700">
+                <b className="text-slate-900">{f.name}</b> is due on {fmtDate(f.due)}: {money(f.short)} still needed to reach {money(f.target)}
+              </span>
+              <ArrowRight className="text-violet-600" />
+            </Link>
+          ))}
           {d.reminders_due > 0 && (
             <Link to="/renewals" className="glass mb-4 flex items-center gap-3 rounded-3xl px-5 py-3.5 text-sm transition hover:-translate-y-0.5">
               <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#6ee7b7] to-[#059669] text-lg text-[#fff] shadow-lg shadow-emerald-600/30"><IconBell /></span>

@@ -232,3 +232,12 @@ h1, h2 { font-family: var(--font-display); letter-spacing: -0.02em; }
   .receipt-page { background: #fff !important; padding: 0 !important; min-height: 0 !important; }
   .receipt-sheet { box-shadow: none !important; border-radius: 0 !important; max-width: none !important; width: 100% !important; padding: 9mm 9mm 8mm !important; break-inside: avoid; }
 }
+
+/* Fund bucket water: two gentle waves drifting at different speeds; the level eases when the balance changes. */
+@keyframes tz-wave-x { from { transform: translateX(0); } to { transform: translateX(-50px); } }
+@keyframes tz-wave-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(1.6px); } }
+.bucket-level { transition: transform 1.4s cubic-bezier(.22,.8,.2,1); }
+.bucket-wave-back { animation: tz-wave-x 7s linear infinite; }
+.bucket-wave-front { animation: tz-wave-x 4.5s linear infinite; }
+.bucket-bob { animation: tz-wave-bob 3.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .bucket-wave-back, .bucket-wave-front, .bucket-bob { animation: none; } .bucket-level { transition: none; } }

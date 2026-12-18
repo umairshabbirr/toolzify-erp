@@ -2,9 +2,23 @@
 import { all, audit, bad, date, int, notFound, one, str, stmt, type Ctx } from '../db.ts';
 import { accountBalances, assertNotLocked, assertOperatingDate, getSetting } from './ledger.ts';
 
+import { splitPlan } from '../../shared/funds.ts';
+
 const RATE_SCALE = 10000;
 
 // ---------- Funds ----------
+
+/** Next date (today or later) that falls on `day` of the month; short months use their last day. */
+export function nextDue(today: string, day: number): string {
+  const [y, m, d] = today.split('-').map(Number);
+  const pick = (yy: number, mm: number) => {
+    const last = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+    return `${yy}-${String(mm).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`;
+  };
+  const thisMonth = pick(y, m);
+  if (Number(thisMonth.slice(8)) >= d) return thisMonth;
+  return m === 12 ? pick(y + 1, 1) : pick(y, m + 1);
+}
 
 export async function fundSummary(ctx: Ctx) {
   const funds = await all<any>(
@@ -15,7 +29,10 @@ export async function fundSummary(ctx: Ctx) {
                   WHERE l.fund_id = f.id AND a.kind = 'expense'), 0) AS spent
      FROM funds f ORDER BY f.archived_at IS NOT NULL, f.sort, f.id`,
   );
-  for (const f of funds) f.balance = f.allocated - f.spent;
+  for (const f of funds) {
+    f.balance = f.allocated - f.spent;
+    f.next_due = f.fixed_amount && f.due_day ? nextDue(ctx.today, f.due_day) : null;
+  }
   const personal = (await accountBalances(ctx)).filter((a) => a.kind === 'money' && a.book === 'personal').reduce((t, a) => t + a.pkr_balance, 0);
   const inFunds = funds.reduce((t, f) => t + f.balance, 0);
   return { funds, personal_money: personal, in_funds: inFunds, unallocated: personal - inFunds };
@@ -27,14 +44,22 @@ export async function saveFunds(ctx: Ctx, body: any) {
   const rows = body.funds.map((f: any, i: number) => ({
     id: f.id ? int(f.id, 'Fund') : null,
     name: str(f.name, 'Fund name', { required: true, max: 60 })!,
-    percent_bp: Math.min(int(f.percent_bp, `Percent for ${f.name}`, { min: 0 }), 10000),
+    fixed_amount: f.fixed_amount === null || f.fixed_amount === undefined || f.fixed_amount === '' ? null : int(f.fixed_amount, `Fixed amount for ${f.name}`, { min: 1 }),
+    percent_bp: Math.min(int(f.percent_bp ?? 0, `Percent for ${f.name}`, { min: 0 }), 10000),
+    due_day: f.due_day === null || f.due_day === undefined || f.due_day === '' ? null : int(f.due_day, `Due day for ${f.name}`, { min: 1 }),
     archived: !!f.archived,
     sort: i,
   }));
   const names = rows.map((r: any) => r.name.toLowerCase());
   if (new Set(names).size !== names.length) throw bad('Two funds have the same name');
-  const total = rows.filter((r: any) => !r.archived).reduce((t: number, r: any) => t + r.percent_bp, 0);
-  if (total !== 10000) throw bad(`Active fund percentages add up to ${total / 100}%. They must add up to 100%`);
+  for (const r of rows) {
+    if (r.fixed_amount) r.percent_bp = 0; // a fixed fund has no percentage
+    else r.due_day = null; // only fixed funds have a due day
+    if (r.due_day !== null && r.due_day > 31) throw bad(`Due day for ${r.name} must be 1 to 31`);
+  }
+  const pctRows = rows.filter((r: any) => !r.archived && !r.fixed_amount);
+  const total = pctRows.reduce((t: number, r: any) => t + r.percent_bp, 0);
+  if (pctRows.length && total !== 10000) throw bad(`The percentage funds add up to ${total / 100}%. They must add up to 100%`);
   const summary = await fundSummary(ctx);
   const stmts = [];
   for (const r of rows) {
@@ -44,9 +69,9 @@ export async function saveFunds(ctx: Ctx, body: any) {
       const bal = summary.funds.find((f: any) => f.id === r.id)?.balance ?? 0;
       if (r.archived && !old.archived_at && bal !== 0) throw bad(`Move the money out of ${old.name} before archiving it`);
       const archived_at = r.archived ? old.archived_at ?? new Date().toISOString() : null;
-      stmts.push(stmt(ctx.db, 'UPDATE funds SET name = ?, percent_bp = ?, sort = ?, archived_at = ? WHERE id = ?', r.name, r.percent_bp, r.sort, archived_at, r.id));
+      stmts.push(stmt(ctx.db, 'UPDATE funds SET name = ?, percent_bp = ?, fixed_amount = ?, due_day = ?, sort = ?, archived_at = ? WHERE id = ?', r.name, r.percent_bp, r.fixed_amount, r.due_day, r.sort, archived_at, r.id));
     } else {
-      stmts.push(stmt(ctx.db, 'INSERT INTO funds (id, name, percent_bp, sort) VALUES (?, ?, ?, ?)', await ctx.alloc('funds'), r.name, r.percent_bp, r.sort));
+      stmts.push(stmt(ctx.db, 'INSERT INTO funds (id, name, percent_bp, fixed_amount, due_day, sort) VALUES (?, ?, ?, ?, ?, ?)', await ctx.alloc('funds'), r.name, r.percent_bp, r.fixed_amount, r.due_day, r.sort));
     }
   }
   stmts.push(audit(ctx, 'update', 'funds', null, before, rows));
@@ -76,7 +101,7 @@ export async function allocate(ctx: Ctx, body: any) {
   if (Array.isArray(body.items) && body.items.length) {
     items = body.items.map((it: any) => ({ fund_id: int(it.fund_id, 'Fund'), amount: int(it.amount, 'Amount') })).filter((it: any) => it.amount !== 0);
   } else {
-    items = splitByPercent(int(body.amount, 'Amount', { min: 1 }), active);
+    items = splitPlan(int(body.amount, 'Amount', { min: 1 }), active);
   }
   if (!items.length) throw bad('Nothing to allocate');
   for (const it of items) {

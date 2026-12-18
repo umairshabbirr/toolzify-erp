@@ -1,5 +1,6 @@
 import { IconFunds } from '../icons.tsx';
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { splitPlan } from '../../shared/funds.ts';
 import { api, fmtDate, money, toMinor } from '../api.ts';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Page, Select, Stat, Table, useAction, useApi } from '../ui.tsx';
 
@@ -36,8 +37,28 @@ export default function Funds() {
         <Stat label="In funds" value={money(s?.in_funds)} />
         <Stat label="Not in a fund yet" value={money(s?.unallocated)} tone={s && s.unallocated < 0 ? 'bad' : s?.unallocated > 0 ? 'warn' : 'default'} hint={s && s.unallocated < 0 ? 'Funds hold more than your wallets. Check for spending recorded without a fund.' : undefined} />
       </div>
-      <div className="stagger mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {active.map((f: any) => (
+      {active.some((f: any) => f.fixed_amount) && (
+        <div className="stagger mb-3 grid gap-3 md:grid-cols-2">
+          {active.filter((f: any) => f.fixed_amount).map((f: any) => (
+            <div key={f.id} className="glass flex items-center gap-4 rounded-3xl p-5 transition hover:-translate-y-0.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-medium uppercase tracking-wide text-slate-500">
+                  <span>{f.name}</span>
+                  <Badge tone="violet">Fixed {money(f.fixed_amount)}</Badge>
+                </div>
+                <div className={`font-display mt-1.5 text-2xl font-semibold ${f.balance < 0 ? 'text-rose-700' : 'text-slate-900'}`}>{money(f.balance)}</div>
+                <div className="mt-1 text-sm font-medium text-violet-700">{f.balance >= f.fixed_amount ? 'Full and ready' : `${money(f.fixed_amount - f.balance)} to go`}</div>
+                <div className="mt-0.5 text-xs text-slate-500">
+                  {f.next_due ? `Due ${fmtDate(f.next_due)} · ` : ''}In {money(f.allocated)} · spent {money(f.spent)}
+                </div>
+              </div>
+              <WaterBucket level={f.balance / f.fixed_amount} />
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="stagger mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {active.filter((f: any) => !f.fixed_amount).map((f: any) => (
           <div key={f.id} className="glass rounded-3xl p-4 transition hover:-translate-y-0.5">
             <div className="flex items-center justify-between text-xs font-medium uppercase tracking-wide text-slate-500">
               <span>{f.name}</span>
@@ -85,12 +106,9 @@ function SplitModal({ funds, unallocated, onClose, onDone }: { funds: any[]; una
   const [custom, setCustom] = useState<Record<number, string> | null>(null);
   const [note, setNote] = useState('');
   const minor = toMinor(amount);
-  const auto = funds.map((f) => ({ f, amount: isNaN(minor) ? 0 : Math.floor((minor * f.percent_bp) / 10000) }));
-  if (!isNaN(minor) && auto.length) {
-    const rest = minor - auto.reduce((t, a) => t + a.amount, 0);
-    const big = auto.reduce((m, a, i) => (a.f.percent_bp > auto[m].f.percent_bp ? i : m), 0);
-    auto[big].amount += rest;
-  }
+  const plan = splitPlan(isNaN(minor) ? 0 : minor, funds);
+  const auto = funds.map((f) => ({ f, amount: plan.find((p) => p.fund_id === f.id)?.amount ?? 0 }));
+  const left = isNaN(minor) ? 0 : minor - auto.reduce((t, a) => t + a.amount, 0);
   return (
     <Modal open title="Split money into funds" onClose={onClose}>
       <Alert>{act.error}</Alert>
@@ -99,11 +117,11 @@ function SplitModal({ funds, unallocated, onClose, onDone }: { funds: any[]; una
         <Field label="Amount to split (Rs)">
           <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={!!custom} />
         </Field>
-        <Table head={['Fund', '%', 'Amount']}>
+        <Table head={['Fund', 'Rule', 'Amount']}>
           {funds.map((f, i) => (
             <tr key={f.id}>
               <td className="px-2 py-1">{f.name}</td>
-              <td className="px-2 py-1 text-slate-500">{f.percent_bp / 100}%</td>
+              <td className="px-2 py-1 text-slate-500">{f.fixed_amount ? `Up to ${money(f.fixed_amount)}` : `${f.percent_bp / 100}%`}</td>
               <td className="px-2 py-1">
                 {custom ? (
                   <Input inputMode="decimal" value={custom[f.id] ?? ''} onChange={(e) => setCustom({ ...custom, [f.id]: e.target.value })} />
@@ -114,6 +132,9 @@ function SplitModal({ funds, unallocated, onClose, onDone }: { funds: any[]; una
             </tr>
           ))}
         </Table>
+        {!custom && funds.some((f) => f.fixed_amount) && (
+          <p className="text-xs text-slate-500">Fixed funds are filled up to their target first. The rest is split by percentage.{left > 0 ? ` ${money(left)} stays outside the funds.` : ''}</p>
+        )}
         <button className="text-left text-xs text-violet-700 hover:underline" onClick={() => setCustom(custom ? null : Object.fromEntries(auto.map((a) => [a.f.id, String(a.amount / 100)])))}>
           {custom ? 'Use the percentages instead' : 'Change the amounts myself'}
         </button>
@@ -199,40 +220,153 @@ function MoveModal({ funds, onClose, onDone }: { funds: any[]; onClose: () => vo
 
 function EditFunds({ funds, onClose, onDone }: { funds: any[]; onClose: () => void; onDone: () => void }) {
   const act = useAction();
-  const [rows, setRows] = useState(funds.map((f) => ({ id: f.id, name: f.name, pct: String(f.percent_bp / 100), archived: !!f.archived_at })));
-  const total = rows.filter((r) => !r.archived).reduce((t, r) => t + (Number(r.pct) || 0), 0);
+  const [rows, setRows] = useState(
+    funds.map((f) => ({ id: f.id, name: f.name, kind: f.fixed_amount ? 'fixed' : 'pct', pct: String(f.percent_bp / 100), fixed: f.fixed_amount ? String(f.fixed_amount / 100) : '', due: f.due_day ? String(f.due_day) : '', archived: !!f.archived_at })),
+  );
+  const pctRows = rows.filter((r) => !r.archived && r.kind === 'pct');
+  const total = Math.round(pctRows.reduce((t, r) => t + (Number(r.pct) || 0), 0) * 100) / 100;
   const upd = (i: number, k: string, v: any) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const up = (i: number) => { if (i === 0) return; const r = [...rows]; [r[i - 1], r[i]] = [r[i], r[i - 1]]; setRows(r); };
   return (
-    <Modal open title="Edit funds" onClose={onClose}>
-      <Alert>{act.error}</Alert>
-      <div className="grid gap-2">
-        {rows.map((r, i) => (
-          <div key={r.id ?? `new${i}`} className={`grid grid-cols-[1fr_5rem_auto] items-center gap-2 ${r.archived ? 'opacity-50' : ''}`}>
-            <Input value={r.name} onChange={(e) => upd(i, 'name', e.target.value)} />
-            <Input inputMode="decimal" value={r.pct} onChange={(e) => upd(i, 'pct', e.target.value)} />
-            <label className="flex items-center gap-1 text-xs text-slate-600">
-              <input type="checkbox" checked={r.archived} onChange={(e) => upd(i, 'archived', e.target.checked)} /> archive
-            </label>
-          </div>
-        ))}
-        <button className="text-left text-xs text-violet-700 hover:underline" onClick={() => setRows([...rows, { id: undefined as any, name: '', pct: '0', archived: false }])}>+ Add a fund</button>
-        <p className={`text-sm ${total === 100 ? 'text-emerald-700' : 'text-rose-700'}`}>Total {total}% (must be 100%)</p>
-        <div className="flex justify-end gap-2">
+    <Modal
+      open
+      title="Edit funds"
+      description="Each fund gets a percentage of what you split, or a fixed amount it is filled up to first (like Committee Rs 6,000)."
+      onClose={onClose}
+      footer={
+        <>
           <Button kind="secondary" onClick={onClose}>Cancel</Button>
           <Button
             disabled={act.busy}
             onClick={() =>
               act.run(async () => {
-                await api('/funds', { method: 'PUT', body: { funds: rows.map((r) => ({ id: r.id, name: r.name, percent_bp: Math.round(Number(r.pct) * 100), archived: r.archived })) } });
+                await api('/funds', {
+                  method: 'PUT',
+                  body: {
+                    funds: rows.map((r) => ({
+                      id: r.id,
+                      name: r.name,
+                      percent_bp: r.kind === 'pct' ? Math.round(Number(r.pct) * 100) : 0,
+                      fixed_amount: r.kind === 'fixed' ? toMinor(r.fixed) : null,
+                      due_day: r.kind === 'fixed' && r.due ? Number(r.due) : null,
+                      archived: r.archived,
+                    })),
+                  },
+                });
                 onDone();
               })
             }
           >
             Save
           </Button>
-        </div>
+        </>
+      }
+    >
+      <Alert>{act.error}</Alert>
+      <div className="grid gap-2.5">
+        {rows.map((r, i) => (
+          <div key={r.id ?? `new${i}`} className={`space-y-2 rounded-2xl border border-slate-200/60 p-2.5 ${r.archived ? 'opacity-50' : ''}`}>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => up(i)} disabled={i === 0} title="Move up (fixed funds higher up are filled first)" className="h-9 w-8 shrink-0 rounded-lg text-slate-400 transition hover:bg-slate-500/10 hover:text-violet-700 disabled:opacity-30">↑</button>
+              <Input value={r.name} onChange={(e) => upd(i, 'name', e.target.value)} placeholder="Fund name" className="min-w-0 flex-1" />
+              <label className="flex shrink-0 items-center gap-1 text-xs text-slate-600">
+                <input type="checkbox" checked={r.archived} onChange={(e) => upd(i, 'archived', e.target.checked)} /> archive
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pl-10">
+              <div className="flex rounded-xl bg-slate-100/70 p-1 text-xs font-semibold">
+                {(['pct', 'fixed'] as const).map((k) => (
+                  <button key={k} type="button" onClick={() => upd(i, 'kind', k)} className={`rounded-lg px-3 py-1.5 transition ${r.kind === k ? 'bg-white text-violet-700 shadow-sm' : 'text-slate-500'}`}>
+                    {k === 'pct' ? 'Percent' : 'Fixed'}
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-32">
+                <Input
+                  inputMode="decimal"
+                  value={r.kind === 'pct' ? r.pct : r.fixed}
+                  onChange={(e) => upd(i, r.kind === 'pct' ? 'pct' : 'fixed', e.target.value)}
+                  className={r.kind === 'pct' ? 'pr-7' : 'pl-9'}
+                  placeholder={r.kind === 'pct' ? '0' : '6000'}
+                />
+                <span className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-xs text-slate-400 ${r.kind === 'pct' ? 'right-3' : 'left-3'}`}>{r.kind === 'pct' ? '%' : 'Rs'}</span>
+              </div>
+              {r.kind === 'fixed' && (
+                <label className="flex items-center gap-2 text-xs text-slate-600">
+                  Due on day
+                  <Input inputMode="numeric" value={r.due} onChange={(e) => upd(i, 'due', e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="—" className="!h-9 !w-14 text-center" />
+                </label>
+              )}
+            </div>
+          </div>
+        ))}
+        <p className="text-xs text-slate-500">Fixed funds are filled first, from the top down. Use ↑ to put the most important one first. "Due on day" is optional and gives you a reminder on the Dashboard.</p>
+        <button className="text-left text-xs text-violet-700 hover:underline" onClick={() => setRows([...rows, { id: undefined as any, name: '', kind: 'pct', pct: '0', fixed: '', due: '', archived: false }])}>+ Add a fund</button>
+        <p className={`text-sm ${total === 100 || !pctRows.length ? 'text-emerald-700' : 'text-rose-700'}`}>
+          Percentage funds: {total}% {total === 100 ? '✓' : '(must add up to 100%)'}
+        </p>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * A bucket that fills with softly moving purple water. level = balance ÷ target (1 or more = full to the rim).
+ * Pure SVG + CSS transforms, so it stays smooth on phones; motion stops when the device asks for reduced motion.
+ */
+function WaterBucket({ level }: { level: number }) {
+  const uid = useId().replace(/:/g, '');
+  const target = Math.max(0, Math.min(1, isFinite(level) ? level : 0));
+  // Start empty and rise to the level, so the fill eases in on load.
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    const t = requestAnimationFrame(() => setShown(target));
+    return () => cancelAnimationFrame(t);
+  }, [target]);
+  const full = target >= 1;
+  // Water surface: 116 = empty bottom, 8 = rim. Full sits above the rim so no gap shows.
+  const y = shown >= 1 ? -6 : 112 - shown * 104;
+  const wave = 'M0,8 Q12.5,2 25,8 T50,8 T75,8 T100,8 T125,8 T150,8 T175,8 T200,8 V140 H0 Z';
+  const bucket = 'M12,10 L88,10 L80.5,106 Q79.6,116 70,116 L30,116 Q20.4,116 19.5,106 Z';
+  return (
+    <div className="relative h-[104px] w-[92px] shrink-0" role="img" aria-label={`${Math.round(target * 100)}% full`}>
+      <svg viewBox="0 -14 100 134" className="h-full w-full overflow-visible">
+        <defs>
+          <clipPath id={`b${uid}`}><path d={bucket} /></clipPath>
+          <linearGradient id={`f${uid}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#a179d6" />
+            <stop offset="1" stopColor="#3d1b68" />
+          </linearGradient>
+          <linearGradient id={`k${uid}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#d8c4f5" stopOpacity="0.9" />
+            <stop offset="1" stopColor="#8450bd" stopOpacity="0.7" />
+          </linearGradient>
+          <linearGradient id={`g${uid}`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#ffffff" stopOpacity="0.55" />
+            <stop offset="0.35" stopColor="#ffffff" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {/* handle */}
+        <path d="M16,12 Q50,-22 84,12" fill="none" stroke="#b9a3dc" strokeWidth="2.2" strokeLinecap="round" />
+        {/* glass body */}
+        <path d={bucket} fill="rgba(132,80,189,0.07)" />
+        <g clipPath={`url(#b${uid})`}>
+          <g className="bucket-level" style={{ transform: `translateY(${y}px)` }}>
+            <g className="bucket-bob">
+              <path className="bucket-wave-back" d={wave} fill={`url(#k${uid})`} transform="translate(0,-2)" />
+              <path className="bucket-wave-front" d={wave} fill={`url(#f${uid})`} style={{ animationDirection: 'reverse' }} transform="translate(-12,1)" />
+            </g>
+          </g>
+          {/* glass shine */}
+          <rect x="12" y="10" width="76" height="106" fill={`url(#g${uid})`} />
+        </g>
+        <path d={bucket} fill="none" stroke={full ? '#8450bd' : '#c9b6e6'} strokeWidth="2" strokeLinejoin="round" />
+        <path d="M10,10 L90,10" stroke={full ? '#8450bd' : '#b9a3dc'} strokeWidth="3" strokeLinecap="round" />
+      </svg>
+      <span className={`absolute inset-x-0 bottom-[18px] text-center text-xs font-bold tabular-nums ${shown > 0.32 ? 'text-[#fff]' : 'text-violet-700'}`}>
+        {full ? 'Full' : `${Math.round(target * 100)}%`}
+      </span>
+    </div>
   );
 }
 

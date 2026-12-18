@@ -1,6 +1,7 @@
 // Transfers, expenses, income, owner withdrawals, and the dashboard.
 import { all, audit, bad, date, int, one, str, type Ctx } from '../db.ts';
 import { dueReminders } from './reminders.ts';
+import { fundSummary } from './reports.ts';
 import { accountBalances, assertOperatingDate, buildEntry, getAccount, pkrOf, systemAccount, type Account, type LineInput } from './ledger.ts';
 
 async function moneyAccount(ctx: Ctx, id: unknown, label: string): Promise<Account> {
@@ -213,6 +214,10 @@ export async function dashboard(ctx: Ctx) {
     month,
     payables: -(ap?.pkr_balance ?? 0),
     reminders_due: (await dueReminders(ctx)).length,
+    // Fixed funds with a due day in the next 7 days that are not full yet (e.g. Semester Fee on the 10th).
+    funds_due: (await fundSummary(ctx)).funds
+      .filter((f: any) => !f.archived_at && f.next_due && f.balance < f.fixed_amount && (Date.parse(f.next_due) - Date.parse(ctx.today)) / 86400000 <= 7)
+      .map((f: any) => ({ id: f.id, name: f.name, due: f.next_due, short: f.fixed_amount - Math.max(0, f.balance), target: f.fixed_amount })),
     unpaid_purchases: unpaidPurchases!.n,
     inventory_expiring_7: expiringAccounts!.n,
     accounts: money,
